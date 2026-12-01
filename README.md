@@ -5,7 +5,7 @@ Este repositorio contiene **la lógica de juego en C++ con sistemas conectados e
 personajes, animaciones, vehículos, efectos) y la interfaz se crean en el editor sobre estas clases.
 
 > **Estado:** el núcleo de reglas (economía, arrestos, asistencias, progresión, compras) está
-> **compilado y probado** (`Tests/run_tests.sh`, 22 pruebas). El código que depende de Unreal está escrito
+> **compilado y probado** (`Tests/run_tests.sh`, 27 pruebas). El código que depende de Unreal está escrito
 > para UE 5.5 pero **todavía no se ha compilado en el motor**: el primer paso es abrir el proyecto,
 > compilar y corregir lo que señale el compilador. Arquitectura completa y estado por fase en
 > [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -44,7 +44,7 @@ Elegir bando ─┬─ LADRÓN ─ atraco (fases) ─ alarma ─ ★ nivel de b�
 | Personaje | `ACVRCharacter` | Cámara al hombro, apuntado con zoom, sprint, desenfundar y enfundar, inventario de armas, interacción mantenida (servidor), estados *Normal/Aturdido/Caído/Esposado*, desangrado, reanimar, arrestar, sin fuego amigo |
 | Armas | `ACVRWeapon` | Disparo predicho en el cliente y validado en el servidor, semilla compartida para la dispersión, retroceso, cargador y reserva, recarga, caída del daño con la distancia, disparo a la cabeza, perdigones, táser, montajes de animación, efectos Niagara, ruido que asusta a los peatones |
 | Atracos | `ACVRHeistTarget` + `DT_Heists` | Fases definidas en datos: **mantener**, **hackeo** (minijuego), **taladro** (se atasca y hay que defenderlo), **saqueo por zona**. Alarma con retardo o inmediata, estrellas, mínimo de policías, nivel requerido, reparto del botín, abandono y enfriamiento |
-| Vehículos | `ACVRVehicle` | Chaos Vehicles, conductor y pasajeros, sirena, robar coches (forzar o atracar al conductor genera estrellas), daño por choques y disparos, coche destrozado, atropellos, pintura y mejoras de motor y blindaje |
+| Vehículos | `ACVRVehicle`, `Rules/CVRVehicleTuning`, `UCVRCatalogSubsystem` | 9 modelos (5 de ladrones, 4 policiales) definidos en datos; 7 mejoras por vehículo que cambian la física real (motor, aceleración, velocidad punta, frenos, neumáticos, suspensión, blindaje); pintura, llantas y accesorios; derrape, limitador, estabilidad; sonido de motor por RPM; sirena con luces; conductor y pasajeros; robar coches; daños. Detalle en `docs/VEHICLES.md` |
 | Tráfico | `ACVRTrafficLane`, `ACVRVehicle` (IA) | Carriles con *spline* y cruces, IA que sigue el carril, frena ante obstáculos y se detiene si hay pánico |
 | Peatones | `ACVRPedestrian` | Pasean por la NavMesh, huyen de disparos y atracos, muerte con *ragdoll* replicada |
 | Población | `ACVRPopulationManager` | Genera y retira peatones y tráfico en un anillo alrededor de los jugadores |
@@ -92,7 +92,8 @@ Elegir bando ─┬─ LADRÓN ─ atraco (fases) ─ alarma ─ ★ nivel de b�
    | X | Cambiar de asiento (pasajero) | | |
 
    **Mapa de pruebas automático:** *Tools → Execute Python Script → `Scripts/setup_sandbox.py`* crea las
-   DataTables y `L_Sandbox`. Añade antes el pack *Third Person* (maniquí). Pruebas: `docs/TESTING_FASE2.md`.
+   DataTables, `L_Sandbox` y los 9 vehículos. Añade antes los packs *Third Person* y *Vehicle*.
+   Pruebas: `docs/TESTING_FASE2.md`, `docs/TESTING_FASE3.md`.
 4. **Blueprints hijos:**
    * `BP_Police` y `BP_Robber` (de `CVRCharacter`): malla, AnimBP (ver `docs/ANIMATION.md`), sockets `hand_r_weapon` y `holster`, `DefaultWeapons` (policía: táser + pistola y `StartingArmor = 50`; ladrón: pistola y `DefaultTools = [Lockpick]`).
    * `BP_Weapon_*` (de `CVRWeapon`): malla con socket `Muzzle`, estadísticas, montajes y efectos.

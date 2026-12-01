@@ -17,6 +17,12 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Catalog/CVRCatalogSubsystem.h"
+#include "ChaosVehicleWheel.h"
+#include "Components/AudioComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Net/UnrealNetwork.h"
 
 #define LOCTEXT_NAMESPACE "CVRVehicle"
@@ -58,6 +64,27 @@ ACVRVehicle::ACVRVehicle()
 	HeadlightLeft = MakeHeadlight(TEXT("HeadlightLeft"), "light_fl", -1.f);
 	HeadlightRight = MakeHeadlight(TEXT("HeadlightRight"), "light_fr", 1.f);
 
+	EngineAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("EngineAudio"));
+	EngineAudio->SetupAttachment(GetMesh());
+	EngineAudio->bAutoActivate = false;
+	SirenAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("SirenAudio"));
+	SirenAudio->SetupAttachment(GetMesh());
+	SirenAudio->bAutoActivate = false;
+
+	auto MakeSirenLight = [this](const TCHAR* Name, FName Socket, float Side, const FLinearColor& Color)
+	{
+		UPointLightComponent* L = CreateDefaultSubobject<UPointLightComponent>(Name);
+		L->SetupAttachment(GetMesh(), Socket);
+		L->SetRelativeLocation(FVector(-10.f, Side * 45.f, 160.f));  // techo, si no hay socket
+		L->SetLightColor(Color);
+		L->SetIntensity(0.f);
+		L->SetAttenuationRadius(1500.f);
+		L->SetCastShadows(false);
+		return L;
+	};
+	SirenLightRed = MakeSirenLight(TEXT("SirenLightRed"), "siren_l", -1.f, FLinearColor(1.f, 0.05f, 0.05f));
+	SirenLightBlue = MakeSirenLight(TEXT("SirenLightBlue"), "siren_r", 1.f, FLinearColor(0.05f, 0.2f, 1.f));
+
 	Health = CreateDefaultSubobject<UCVRHealthComponent>(TEXT("Health"));
 	Health->MaxHealth = 1000.f;
 
@@ -72,7 +99,8 @@ void ACVRVehicle::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	DOREPLIFETIME(ACVRVehicle, bSirenOn);
 	DOREPLIFETIME(ACVRVehicle, bLightsOn);
 	DOREPLIFETIME(ACVRVehicle, bWrecked);
-	DOREPLIFETIME(ACVRVehicle, Look);
+	DOREPLIFETIME(ACVRVehicle, ArchetypeId);
+	DOREPLIFETIME(ACVRVehicle, Config);
 	DOREPLIFETIME(ACVRVehicle, Driver);
 	DOREPLIFETIME(ACVRVehicle, Passengers);
 }
@@ -85,7 +113,15 @@ void ACVRVehicle::BeginPlay()
 		GetMesh()->OnComponentHit.AddDynamic(this, &ACVRVehicle::OnMeshHit);
 		Health->OnHealthDepleted.AddDynamic(this, &ACVRVehicle::OnHealthDepleted);
 	}
-	OnRep_Look();
+	// Blueprints derivados de plantillas pueden traer su propia cámara: se usa siempre la nuestra (tecla C).
+	TArray<UCameraComponent*> Cameras;
+	GetComponents<UCameraComponent>(Cameras);
+	for (UCameraComponent* Cam : Cameras) { if (Cam != Camera) Cam->SetActive(false); }
+
+	if (HasAuthority() && ArchetypeId.IsNone() && !InitialArchetype.IsNone()) ApplyArchetype(InitialArchetype);
+	else RecomputeAndApply();
+	if (Health) Health->ResetHealth();
+	if (EngineAudio->Sound) EngineAudio->Play();
 }
 
 float ACVRVehicle::GetSpeedKmh() const
@@ -145,6 +181,7 @@ void ACVRVehicle::OnInteractCompleted(ACVRCharacter* By)
 		}
 
 		AController* C = By->GetController();
+		Multicast_Door();
 		SeatCharacter(By, 0);
 		Driver = By;
 		if (C)
@@ -155,6 +192,7 @@ void ACVRVehicle::OnInteractCompleted(ACVRCharacter* By)
 		return;
 	}
 
+	Multicast_Door();
 	Passengers.Add(By);
 	SeatCharacter(By, Passengers.Num());
 	if (APlayerController* PC = Cast<APlayerController>(By->GetController()))
@@ -165,11 +203,13 @@ void ACVRVehicle::OnInteractCompleted(ACVRCharacter* By)
 
 void ACVRVehicle::SeatCharacter(ACVRCharacter* C, int32 SeatIndex)
 {
+	const FName Socket = SeatSockets.IsValidIndex(SeatIndex) ? SeatSockets[SeatIndex] : NAME_None;
 	C->SetVehicle(this);
 	C->GetCharacterMovement()->DisableMovement();
 	C->SetActorEnableCollision(false);
-	C->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale,
-		SeatSockets.IsValidIndex(SeatIndex) ? SeatSockets[SeatIndex] : NAME_None);
+	C->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, Socket);
+	// Sin socket de asiento (modelos provisionales) el ocupante se oculta en lugar de atravesar la carrocería.
+	C->SetActorHiddenInGame(Socket.IsNone() || !GetMesh()->DoesSocketExist(Socket));
 }
 
 void ACVRVehicle::UnseatCharacter(ACVRCharacter* C)
@@ -179,6 +219,7 @@ void ACVRVehicle::UnseatCharacter(ACVRCharacter* C)
 	C->SetActorLocation(FindExitLocation(Seat), false, nullptr, ETeleportType::TeleportPhysics);
 	C->SetActorRotation(FRotator(0.f, GetActorRotation().Yaw, 0.f));
 	C->SetActorEnableCollision(true);
+	C->SetActorHiddenInGame(false);
 	C->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 	C->SetVehicle(nullptr);
 }
@@ -202,9 +243,15 @@ FVector ACVRVehicle::FindExitLocation(int32 SeatIndex) const
 	return Candidates[2];
 }
 
+void ACVRVehicle::Multicast_Door_Implementation()
+{
+	if (DoorSound) UGameplayStatics::PlaySoundAtLocation(this, DoorSound, GetActorLocation());
+}
+
 void ACVRVehicle::RequestExit(ACVRCharacter* C)
 {
 	if (!HasAuthority() || !C) return;
+	if (C == Driver || Passengers.Contains(C)) Multicast_Door();
 	if (C == Driver)
 	{
 		AController* Ctrl = GetController();
@@ -387,7 +434,13 @@ void ACVRVehicle::Server_ChangeSeat_Implementation()
 }
 
 // Chaos replica las entradas del conductor al servidor por sí mismo.
-void ACVRVehicle::Input_Throttle(const FInputActionValue& V) { if (!bWrecked) GetVehicleMovementComponent()->SetThrottleInput(V.Get<float>()); }
+void ACVRVehicle::Input_Throttle(const FInputActionValue& V)
+{
+	if (bWrecked) return;
+	// Limitador: la velocidad punta depende del modelo y de sus mejoras.
+	const bool bAtTopSpeed = Tuning.TopSpeedKmh > 0.0 && GetSpeedKmh() >= Tuning.TopSpeedKmh;
+	GetVehicleMovementComponent()->SetThrottleInput(bAtTopSpeed ? 0.f : V.Get<float>());
+}
 void ACVRVehicle::Input_Brake(const FInputActionValue& V) { GetVehicleMovementComponent()->SetBrakeInput(V.Get<float>()); }
 void ACVRVehicle::Input_Steer(const FInputActionValue& V) { GetVehicleMovementComponent()->SetSteeringInput(V.Get<float>()); }
 void ACVRVehicle::Input_HandbrakeOn() { GetVehicleMovementComponent()->SetHandbrakeInput(true); }
@@ -417,7 +470,17 @@ void ACVRVehicle::Server_ToggleSiren_Implementation()
 	OnRep_Siren();
 }
 
-void ACVRVehicle::OnRep_Siren() { OnSirenChanged(bSirenOn); }
+void ACVRVehicle::OnRep_Siren()
+{
+	if (bSirenOn && SirenAudio->Sound) SirenAudio->Play();
+	if (!bSirenOn) SirenAudio->Stop();
+	if (!bSirenOn)
+	{
+		SirenLightRed->SetIntensity(0.f);
+		SirenLightBlue->SetIntensity(0.f);
+	}
+	OnSirenChanged(bSirenOn);
+}
 
 // ------------------------------------------------------------ daños
 
@@ -428,7 +491,7 @@ void ACVRVehicle::OnMeshHit(UPrimitiveComponent* HitComp, AActor* OtherActor, UP
 	if (Impulse < MinImpulseForDamage || Now - LastDamageTime < 0.2f) return;
 	LastDamageTime = Now;
 
-	const float Dmg = (Impulse - MinImpulseForDamage) * CollisionDamageScale;
+	const float Dmg = (Impulse - MinImpulseForDamage) * CollisionDamageScale * float(Tuning.CollisionDamageScale);
 	AController* Inst = nullptr;
 	if (const ACVRVehicle* OtherV = Cast<ACVRVehicle>(OtherActor)) Inst = OtherV->GetController();
 	Health->ApplyDamage(Dmg, Inst);
@@ -485,31 +548,179 @@ void ACVRVehicle::OnHealthDepleted(AController* Instigator)
 
 void ACVRVehicle::OnRep_Wrecked()
 {
-	if (bWrecked) OnVehicleWrecked();
+	if (!bWrecked) return;
+	EngineAudio->Stop();
+	SirenAudio->Stop();
+	OnVehicleWrecked();
 }
 
-// ------------------------------------------------------------ personalización
+// ------------------------------------------------------------ modelo, mejoras y personalización
 
-void ACVRVehicle::ApplyLook(const FCVRVehicleLook& NewLook)
+void ACVRVehicle::ApplyArchetype(FName VehicleId)
 {
-	Look = NewLook;
-	Health->MaxHealth = 1000.f * (1.f + 0.35f * Look.ArmorLevel);
+	check(HasAuthority());
+	ArchetypeId = VehicleId;
+	if (const UCVRCatalogSubsystem* Catalog = UCVRCatalogSubsystem::Get(this))
+	{
+		if (const FCVRShopItem* Item = Catalog->FindItem(VehicleId))
+		{
+			OwnerTeam = Item->Team;
+			bHasSiren = UCVRCatalogSubsystem::Stat(*Item, "HasSiren", 0.f) > 0.f;
+			MaxPassengers = FMath::Clamp(FMath::RoundToInt(UCVRCatalogSubsystem::Stat(*Item, "Seats", 4.f)) - 1, 0, SeatSockets.Num() - 1);
+		}
+	}
+	RecomputeAndApply();
 	Health->ResetHealth();
-	OnRep_Look();
 }
 
-void ACVRVehicle::OnRep_Look()
+void ACVRVehicle::ApplyConfig(const FCVRVehicleConfig& NewConfig)
 {
-	if (UMaterialInstanceDynamic* MID = GetMesh()->CreateAndSetMaterialInstanceDynamic(0))
+	check(HasAuthority());
+	if (bWrecked) return;
+	const float HealthFraction = Health->GetHealthPercent();
+	Config = NewConfig;
+	RecomputeAndApply();
+	// Instalar blindaje no "cura" ni "daña" el coche: se conserva el porcentaje.
+	Health->ResetHealth();
+	Health->ApplyDamage(Health->MaxHealth * (1.f - HealthFraction), nullptr);
+}
+
+void ACVRVehicle::OnRep_Config()
+{
+	RecomputeAndApply();
+}
+
+void ACVRVehicle::RecomputeAndApply()
+{
+	CVR::FVehicleBaseStats Base;
+	const UCVRCatalogSubsystem* Catalog = UCVRCatalogSubsystem::Get(this);
+	if (!Catalog || !Catalog->GetVehicleBaseStats(ArchetypeId, Base))
 	{
-		MID->SetVectorParameterValue("BodyColor", Look.PaintColor);
+		Base.TorqueNm = DefaultStats.TorqueNm;
+		Base.TopSpeedKmh = DefaultStats.TopSpeedKmh;
+		Base.MassKg = DefaultStats.MassKg;
+		Base.BrakeTorque = DefaultStats.BrakeTorque;
+		Base.TireGrip = DefaultStats.TireGrip;
+		Base.DragCoefficient = DefaultStats.DragCoefficient;
+		Base.Durability = DefaultStats.Durability;
+		Base.Stability = DefaultStats.Stability;
 	}
-	if (auto* Wheeled = Cast<UChaosWheeledVehicleMovementComponent>(GetVehicleMovementComponent()))
+	Tuning = CVR::ComputeTuning(Base, UCVRCatalogSubsystem::ToUpgrades(Config));
+	Health->MaxHealth = float(Tuning.MaxHealth);
+	ApplyPhysics();
+	ApplyVisuals();
+	OnConfigApplied(Config);
+}
+
+void ACVRVehicle::ApplyPhysics()
+{
+	auto* Move = Cast<UChaosWheeledVehicleMovementComponent>(GetVehicleMovementComponent());
+	if (!Move) return;
+
+	Move->SetMaxEngineTorque(float(Tuning.TorqueNm));
+	Move->SetDragCoefficient(float(Tuning.DragCoefficient));
+	GetMesh()->SetMassOverrideInKg(NAME_None, float(Tuning.MassKg), true);
+
+	// El agarre de fábrica de cada rueda (definido en su clase) se multiplica por el de las mejoras.
+	if (BaseWheelFriction.Num() != Move->Wheels.Num())
 	{
-		if (BaseEngineTorque <= 0.f) BaseEngineTorque = Wheeled->EngineSetup.MaxTorque;
-		Wheeled->SetMaxEngineTorque(BaseEngineTorque * (1.f + 0.15f * Look.EngineLevel));
+		BaseWheelFriction.Reset();
+		for (const UChaosVehicleWheel* W : Move->Wheels) BaseWheelFriction.Add(W ? W->FrictionForceMultiplier : 2.f);
 	}
-	OnLookApplied(Look);
+	for (int32 i = 0; i < Move->Wheels.Num(); ++i)
+	{
+		Move->SetWheelMaxBrakeTorque(i, float(Tuning.BrakeTorque));
+		Move->SetWheelFrictionMultiplier(i, BaseWheelFriction[i] * float(Tuning.TireGrip));
+	}
+	bDrifting = false;
+}
+
+void ACVRVehicle::ApplyVisuals()
+{
+	const UCVRCatalogSubsystem* Catalog = UCVRCatalogSubsystem::Get(this);
+	const FCVRShopItem* Paint = Catalog ? Catalog->FindItem(Config.Paint) : nullptr;
+	const FCVRShopItem* Rims = Catalog ? Catalog->FindItem(Config.Rims) : nullptr;
+
+	// Parámetros que debe exponer el material del coche: BodyColor y RimColor.
+	for (int32 i = 0; i < GetMesh()->GetNumMaterials(); ++i)
+	{
+		if (UMaterialInstanceDynamic* MID = GetMesh()->CreateAndSetMaterialInstanceDynamic(i))
+		{
+			if (Paint) MID->SetVectorParameterValue("BodyColor", Paint->Color);
+			if (Rims) MID->SetVectorParameterValue("RimColor", Rims->Color);
+		}
+	}
+
+	// Accesorios: malla estática del catálogo en su socket.
+	for (UStaticMeshComponent* C : CosmeticComponents) { if (C) C->DestroyComponent(); }
+	CosmeticComponents.Reset();
+	for (const FName& Id : Config.Cosmetics)
+	{
+		const FCVRShopItem* Item = Catalog ? Catalog->FindItem(Id) : nullptr;
+		UStaticMesh* Mesh = Item ? Cast<UStaticMesh>(Item->PreviewAsset.LoadSynchronous()) : nullptr;
+		if (!Mesh || !GetMesh()->DoesSocketExist(Item->AttachSocket)) continue;
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+		C->SetStaticMesh(Mesh);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetupAttachment(GetMesh(), Item->AttachSocket);
+		C->RegisterComponent();
+		CosmeticComponents.Add(C);
+	}
+}
+
+void ACVRVehicle::TickDrivingAssists(float DeltaSeconds)
+{
+	auto* Move = Cast<UChaosWheeledVehicleMovementComponent>(GetVehicleMovementComponent());
+	UPrimitiveComponent* Body = GetMesh();
+	if (!Move || !Body || !Body->IsSimulatingPhysics()) return;
+
+	// Estabilidad (suspensión): par que contrarresta el balanceo y evita vuelcos fáciles.
+	const FVector Forward = GetActorForwardVector();
+	const float RollRad = FMath::DegreesToRadians(GetActorRotation().Roll);
+	const float RollRate = FVector::DotProduct(Body->GetPhysicsAngularVelocityInRadians(), Forward);
+	const float Gain = float(Tuning.AntiRollStrength);
+	if (FMath::Abs(RollRad) < FMath::DegreesToRadians(70.f)) // volcado del todo: no se "endereza" solo
+	{
+		Body->AddTorqueInRadians(-Forward * (RollRad * 3.f + RollRate * 1.2f) * Gain, NAME_None, true);
+	}
+
+	// Derrape: con freno de mano y velocidad, las ruedas traseras pierden agarre.
+	const bool bWantDrift = Move->GetHandbrakeInput() && FMath::Abs(GetSpeedKmh()) > 40.f;
+	if (bWantDrift != bDrifting && BaseWheelFriction.Num() == Move->Wheels.Num())
+	{
+		bDrifting = bWantDrift;
+		for (int32 i = 0; i < Move->Wheels.Num(); ++i)
+		{
+			const UChaosVehicleWheel* W = Move->Wheels[i];
+			if (W && W->AxleType == EAxleType::Rear)
+			{
+				Move->SetWheelFrictionMultiplier(i, BaseWheelFriction[i] * float(Tuning.TireGrip) * (bDrifting ? DriftRearGrip : 1.f));
+			}
+		}
+	}
+}
+
+void ACVRVehicle::TickAudioAndLights(float DeltaSeconds)
+{
+	if (const auto* Move = Cast<UChaosWheeledVehicleMovementComponent>(GetVehicleMovementComponent()))
+	{
+		if (EngineAudio->IsPlaying())
+		{
+			const float MaxRPM = FMath::Max(Move->GetEngineMaxRotationSpeed(), 1.f);
+			EngineAudio->SetFloatParameter("RPM", FMath::Clamp(Move->GetEngineRotationSpeed() / MaxRPM, 0.f, 1.f));
+			EngineAudio->SetFloatParameter("Throttle", Move->GetThrottleInput());
+			EngineAudio->SetFloatParameter("SpeedKmh", FMath::Abs(GetSpeedKmh()));
+		}
+	}
+
+	if (bSirenOn)
+	{
+		// Rojo y azul alternos a 2,5 Hz.
+		SirenFlashTime += DeltaSeconds;
+		const bool bRedPhase = FMath::Fmod(SirenFlashTime * 2.5f, 1.f) < 0.5f;
+		SirenLightRed->SetIntensity(bRedPhase ? 30000.f : 0.f);
+		SirenLightBlue->SetIntensity(bRedPhase ? 0.f : 30000.f);
+	}
 }
 
 // ------------------------------------------------------------ tráfico IA
@@ -539,6 +750,9 @@ void ACVRVehicle::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (HasAuthority() && !Driver && CurrentLane && !bWrecked) TickAIDriving(DeltaSeconds);
+	// La física se simula en el servidor y en el cliente que conduce: ambos aplican las mismas ayudas.
+	if (!bWrecked && (HasAuthority() || IsLocallyControlled())) TickDrivingAssists(DeltaSeconds);
+	if (GetNetMode() != NM_DedicatedServer) TickAudioAndLights(DeltaSeconds);
 }
 
 void ACVRVehicle::TickAIDriving(float DeltaSeconds)

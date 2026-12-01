@@ -31,6 +31,7 @@ CopsVsRobbers/
 │  └─ CopsVsRobbers/
 │     ├─ Rules/        C++ puro, probado: libro de cuentas, arrestos/asistencias, XP, compras
 │     ├─ Input/        UCVRInputSubsystem (controles en tiempo de ejecución, reasignables)
+│     ├─ Catalog/      UCVRCatalogSubsystem (DT_Shop accesible desde servidor y clientes)
 │     ├─ Economy/      UCVREconomySubsystem (envuelve Rules; único que mueve dinero)
 │     ├─ Profile/      UCVRProfileSubsystem + ICVRProfileStore (SaveGame hoy, backend online mañana)
 │     ├─ Core/         GameMode, GameState, PlayerState, PlayerController, tipos y DataTables
@@ -40,7 +41,9 @@ CopsVsRobbers/
 │     ├─ Vehicles/     ACVRVehicle (jugador + tráfico IA), ACVRTrafficLane
 │     ├─ World/        Piso franco, armería/tienda, garaje, peatones, gestor de población
 │     └─ Interaction/  ICVRInteractable
-└─ Tests/              RulesTests.cpp + run_tests.sh (sin Unreal)
+├─ Scripts/            setup_sandbox.py (DataTables, mapa de pruebas y vehículos desde el editor)
+├─ docs/               ANIMATION.md, VEHICLES.md, TESTING_FASE2.md, TESTING_FASE3.md
+└─ Tests/              RulesTests.cpp, run_tests.sh, vehicle_balance.sh (sin Unreal)
 ```
 
 Previstas en fases siguientes (no existen aún): `UI/` (C++ base de widgets), `AI/` (policía NPC,
@@ -52,7 +55,8 @@ semáforos), `Audio/`, `Settings/` (ajustes gráficos), `Online/` (sesiones Stea
 |---|---|---|
 | `ACVRGameMode` | servidor | Orquesta: bandos, spawn, persecuciones, estrellas, arrestos, hospital, tienda |
 | `UCVREconomySubsystem` | servidor (World) | Todo movimiento de dinero, asistencias, idempotencia |
-| `UCVRProfileSubsystem` | servidor (GameInstance) | Cargar/guardar perfil (banco, XP, objetos, estadísticas) |
+| `UCVRProfileSubsystem` | servidor (GameInstance) | Cargar/guardar perfil (banco, XP, objetos, estadísticas, garaje) |
+| `UCVRCatalogSubsystem` | todas las máquinas (GameInstance) | Catálogo DT_Shop, valores de fábrica de vehículos, precios de mejora, valoraciones |
 | `ACVRGameState` | replicado a todos | Hora del día, totales, envío de alertas a policías |
 | `ACVRPlayerState` | replicado | Equipo, reflejo de saldos, XP/nivel, estrellas, estadísticas, objetos |
 | `ACVRPlayerController` | cliente propietario | RPCs de menú (equipo, compra) y eventos de UI |
@@ -123,12 +127,12 @@ Leyenda: ✅ hecho y probado · 🟡 código escrito, **sin compilar en Unreal**
 |---|---|---|
 | 1 · Proyecto y arquitectura | `.uproject`, targets (juego/editor/servidor), config, módulos, servicios, núcleo de reglas, perfiles, CI | ✅ reglas · 🟡 integración Unreal |
 | 2 · Personaje 3ª persona | Movimiento, 3 cámaras (C), apuntar, E/F, controles reasignables con guardado (✅ reglas, 5 pruebas), `UCVRAnimInstance`, maniquí por defecto, mapa de pruebas por script | 🟡 C++ · ⬜ AnimBP con animaciones definitivas (`docs/ANIMATION.md`) |
-| 3 · Vehículos | Entrar/salir, conducir, derrape, sirena, luces, claxon, 4 cámaras, cambio de asiento, daños, pasajeros | 🟡 C++ · ⬜ 9 tipos de vehículo con su ajuste de Chaos, audio de motor |
+| 3 · Vehículos | 9 modelos en datos, 7 mejoras por vehículo aplicadas a la física de Chaos (✅ reglas, 5 pruebas + tabla de equilibrio), estética (pintura, llantas, accesorios), derrape, limitador, estabilidad, motor por RPM, sirena con luces, puertas, garaje con configuración guardada | 🟡 C++ · ⬜ arte definitivo de los 9 coches y sus MetaSounds (`docs/VEHICLES.md`) |
 | 4 · Ciudad | Distritos, interiores, World Partition | ⬜ (trabajo de arte en el editor) |
 | 5 · Atracos | 6 establecimientos, 4 mecánicas, alarma, enfriamiento | 🟡 C++ + datos |
 | 6 · Policía y arrestos | Táser, esposar, recompensas, asistencias, alertas | ✅ reglas · 🟡 integración |
 | 7 · Economía | Libro de cuentas, blanqueo, multas, idempotencia | ✅ reglas · 🟡 integración |
-| 8 · Tienda y garaje | Catálogo con descripción/estadísticas/requisitos, compra validada, garaje | 🟡 compra y garaje · ⬜ 7 ranuras de mejora aplicadas a la física, llantas, ropa |
+| 8 · Tienda y garaje | Catálogo con descripción/estadísticas/requisitos, compra validada, mejoras y estética por vehículo con precio calculado, selección de vehículo | 🟡 lógica de servidor · ⬜ ropa/uniformes/máscaras, mejoras de armas, interfaz (Fase 9) |
 | 9 · Interfaz | Menús, HUD, tienda 3D | ⬜ (hay eventos C++ preparados) |
 | 10 · IA | Peatones, tráfico por carriles | 🟡 básico · ⬜ semáforos, ceder a emergencias, policía NPC |
 | 11 · Multijugador | Arquitectura con servidor autoritativo desde el inicio | 🟡 · ⬜ sesiones Steam, servidor dedicado probado |
@@ -142,7 +146,7 @@ Leyenda: ✅ hecho y probado · 🟡 código escrito, **sin compilar en Unreal**
 * `BP_Police`, `BP_Robber` (de `CVRCharacter`): malla esquelética, AnimBP, sockets `hand_r_weapon`, `holster`.
 * `ABP_CVRCharacter` reparentado a `CVRAnimInstance` (ver `docs/ANIMATION.md`). Los assets de input ya no son necesarios.
 
-**Fase 3**: `BP_Car_*` (Chaos Vehicle): sockets `seat_driver`, `seat_fp`, `seat_rl`, `seat_rr`; material con `BodyColor`.
+**Fase 3**: añadir el pack *Vehicle* y volver a ejecutar `Scripts/setup_sandbox.py` (crea los 9 `BP_Veh_*`, garajes y coches aparcados). Requisitos de cada coche (sockets, material, MetaSound): `docs/VEHICLES.md`.
 
 **Fase 5**: un `CVRHeistTarget` por establecimiento con su fila de `DT_Heists` y `StageLocations`.
 

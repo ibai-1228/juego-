@@ -4,6 +4,7 @@
 #include "../Source/CopsVsRobbers/Rules/CVRArrestRules.h"
 #include "../Source/CopsVsRobbers/Rules/CVRProgressionRules.h"
 #include "../Source/CopsVsRobbers/Rules/CVRKeyBindings.h"
+#include "../Source/CopsVsRobbers/Rules/CVRVehicleTuning.h"
 #include <cstdio>
 #include <functional>
 #include <numeric>
@@ -340,6 +341,78 @@ TEST(Restablecer_controles)
 	CHECK(B.Serialize().empty());
 	FInputPreferences P; P.MouseSensitivity = 50.f;
 	CHECK(FKeyBindings::ClampPreferences(P).MouseSensitivity == 5.0f);
+}
+
+// ------------------------------------------------------------------ Vehículos
+
+TEST(Vehiculo_sin_mejoras_conserva_valores_de_fabrica)
+{
+	FVehicleBaseStats B;
+	B.TorqueNm = 600; B.TopSpeedKmh = 240; B.MassKg = 1400; B.Durability = 900;
+	FVehicleTuning T = ComputeTuning(B, FVehicleUpgrades{});
+	CHECK(T.TorqueNm == 600 && T.TopSpeedKmh == 240 && T.MassKg == 1400 && T.MaxHealth == 900);
+	CHECK(T.CollisionDamageScale == 1.0);
+	CHECK(T.AntiRollStrength == B.Stability);
+}
+
+TEST(Cada_mejora_cambia_su_parametro)
+{
+	FVehicleBaseStats B;
+	const FVehicleTuning Stock = ComputeTuning(B, {});
+	auto With = [&](EVehicleSlot S, int L) { FVehicleUpgrades U; U.Set(S, L); return ComputeTuning(B, U); };
+	CHECK(With(EVehicleSlot::Engine, 3).TorqueNm > Stock.TorqueNm);
+	CHECK(With(EVehicleSlot::Acceleration, 3).MassKg < Stock.MassKg);
+	CHECK(With(EVehicleSlot::TopSpeed, 3).TopSpeedKmh > Stock.TopSpeedKmh);
+	CHECK(With(EVehicleSlot::TopSpeed, 3).DragCoefficient < Stock.DragCoefficient);
+	CHECK(With(EVehicleSlot::Brakes, 3).BrakeTorque > Stock.BrakeTorque);
+	CHECK(With(EVehicleSlot::Tires, 3).TireGrip > Stock.TireGrip);
+	CHECK(With(EVehicleSlot::Suspension, 3).AntiRollStrength > Stock.AntiRollStrength);
+	const FVehicleTuning Armored = With(EVehicleSlot::Armor, 3);
+	CHECK(Armored.MaxHealth > Stock.MaxHealth);
+	CHECK(Armored.CollisionDamageScale < Stock.CollisionDamageScale);
+	CHECK(Armored.MassKg > Stock.MassKg);   // el blindaje pesa
+}
+
+TEST(Niveles_fuera_de_rango_se_limitan)
+{
+	FVehicleUpgrades U;
+	U.Set(EVehicleSlot::Engine, 99);
+	U.Set(EVehicleSlot::Brakes, -4);
+	U.Set(EVehicleSlot::Count, 2);    // ignorado
+	CHECK_EQ(U.Get(EVehicleSlot::Engine), 3);
+	CHECK_EQ(U.Get(EVehicleSlot::Brakes), 0);
+	FVehicleUpgrades Raw; Raw.Levels[0] = 50;     // aunque el dato llegue corrupto
+	CHECK(ComputeTuning(FVehicleBaseStats{}, Raw).TorqueNm == ComputeTuning(FVehicleBaseStats{}, [] { FVehicleUpgrades X; X.Set(EVehicleSlot::Engine, 3); return X; }()).TorqueNm);
+}
+
+TEST(Valoraciones_suben_con_las_mejoras_y_estan_en_0_100)
+{
+	FVehicleBaseStats Van; Van.TorqueNm = 380; Van.TopSpeedKmh = 150; Van.MassKg = 2400; Van.Stability = 0.8;
+	FVehicleUpgrades Max;
+	for (int i = 0; i < NumVehicleSlots; ++i) Max.Set(static_cast<EVehicleSlot>(i), 3);
+	const FVehicleRatings A = ComputeRatings(ComputeTuning(Van, {}));
+	const FVehicleRatings Bm = ComputeRatings(ComputeTuning(Van, Max));
+	CHECK(Bm.Speed > A.Speed);
+	CHECK(Bm.Acceleration > A.Acceleration);
+	CHECK(Bm.Handling > A.Handling);
+	CHECK(Bm.Braking > A.Braking);
+	CHECK(Bm.Durability > A.Durability);
+	for (int V : { A.Speed, A.Acceleration, A.Handling, A.Braking, A.Durability, Bm.Speed, Bm.Acceleration, Bm.Handling, Bm.Braking, Bm.Durability })
+		CHECK(V >= 0 && V <= 100);
+}
+
+TEST(Precio_y_requisito_de_mejoras)
+{
+	CHECK_EQ(UpgradePrice(50000, EVehicleSlot::Brakes, 1), 5000);
+	CHECK_EQ(UpgradePrice(50000, EVehicleSlot::Engine, 1), 6250);   // motor y blindaje x1,25
+	CHECK(UpgradePrice(50000, EVehicleSlot::Tires, 2) > UpgradePrice(50000, EVehicleSlot::Tires, 1));
+	CHECK(UpgradePrice(50000, EVehicleSlot::Tires, 3) > UpgradePrice(50000, EVehicleSlot::Tires, 2));
+	CHECK_EQ(UpgradePrice(0, EVehicleSlot::Tires, 1), 1000);         // coche gratuito: mínimo
+	CHECK_EQ(UpgradePrice(12345, EVehicleSlot::Tires, 3) % 50, 0);
+	CHECK_EQ(UpgradePrice(50000, EVehicleSlot::Tires, 0), -1);
+	CHECK_EQ(UpgradePrice(50000, EVehicleSlot::Tires, 4), -1);
+	CHECK(UpgradeRequiredPlayerLevel(1) < UpgradeRequiredPlayerLevel(2));
+	CHECK(UpgradeRequiredPlayerLevel(2) < UpgradeRequiredPlayerLevel(3));
 }
 
 int main()

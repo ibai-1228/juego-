@@ -1,7 +1,7 @@
 #include "World/CVRSupplyStation.h"
 #include "Characters/CVRCharacter.h"
 #include "Characters/CVRHealthComponent.h"
-#include "Core/CVRGameMode.h"
+#include "Catalog/CVRCatalogSubsystem.h"
 #include "Core/CVRPlayerState.h"
 #include "Core/CVRPlayerController.h"
 #include "Components/BoxComponent.h"
@@ -42,11 +42,11 @@ void ACVRSupplyStation::OnInteractCompleted(ACVRCharacter* By)
 		By->RefillAmmo();
 		// Chaleco: el mejor que posea el jugador.
 		int32 BestArmor = 0;
-		if (const ACVRGameMode* GM = GetWorld()->GetAuthGameMode<ACVRGameMode>())
+		if (const UCVRCatalogSubsystem* Catalog = UCVRCatalogSubsystem::Get(this))
 		{
 			for (const FName& Id : PS->GetOwnedItems())
 			{
-				const FCVRShopItem* Item = GM->FindShopItem(Id);
+				const FCVRShopItem* Item = Catalog->FindItem(Id);
 				if (Item && Item->Category == ECVRItemCategory::Vest) BestArmor = FMath::Max(BestArmor, Item->Value);
 			}
 		}

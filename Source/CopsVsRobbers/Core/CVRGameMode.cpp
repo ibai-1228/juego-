@@ -3,11 +3,13 @@
 #include "Core/CVRPlayerState.h"
 #include "Core/CVRPlayerController.h"
 #include "Characters/CVRCharacter.h"
+#include "Catalog/CVRCatalogSubsystem.h"
 #include "Economy/CVREconomySubsystem.h"
 #include "Profile/CVRProfileSubsystem.h"
 #include "Vehicles/CVRVehicle.h"
 #include "World/CVRPedestrian.h"
 #include "Rules/CVRProgressionRules.h"
+#include "Rules/CVRVehicleTuning.h"
 #include "CopsVsRobbers.h"
 #include "Engine/DataTable.h"
 #include "Engine/GameInstance.h"
@@ -64,7 +66,23 @@ void ACVRGameMode::PostLogin(APlayerController* NewPlayer)
 
 	const FCVRProfile Profile = Profiles->LoadOrCreate(UCVRProfileSubsystem::KeyFor(PS));
 	PS->ApplyProfile(Profile);
+	GrantFreeVehicles(PS);
 	Economy()->OpenAccount(PS, Profile.Bank);
+}
+
+void ACVRGameMode::GrantFreeVehicles(ACVRPlayerState* PS) const
+{
+	const UCVRCatalogSubsystem* Catalog = UCVRCatalogSubsystem::Get(this);
+	if (!Catalog) return;
+	for (const FName& Id : Catalog->GetItemIds(ECVRItemCategory::Vehicle, ECVRTeam::None))
+	{
+		const FCVRShopItem* Item = Catalog->FindItem(Id);
+		if (Item && Item->Price == 0)
+		{
+			PS->GrantItem(Id);
+			PS->MutableVehicleConfig(Id);
+		}
+	}
 }
 
 void ACVRGameMode::Logout(AController* Exiting)
@@ -443,10 +461,6 @@ bool ACVRGameMode::AreEnemies(const AController* A, const AController* B)
 	return PA->GetTeam() != PB->GetTeam();
 }
 
-const FCVRShopItem* ACVRGameMode::FindShopItem(FName ItemId) const
-{
-	return ShopTable ? ShopTable->FindRow<FCVRShopItem>(ItemId, TEXT("Shop"), false) : nullptr;
-}
 
 static CVR::ETeamReq ToReq(ECVRTeam T)
 {
@@ -456,7 +470,8 @@ static CVR::ETeamReq ToReq(ECVRTeam T)
 void ACVRGameMode::HandlePurchase(ACVRPlayerController* PC, FName ItemId)
 {
 	ACVRPlayerState* PS = PC ? PC->GetPlayerState<ACVRPlayerState>() : nullptr;
-	const FCVRShopItem* Item = FindShopItem(ItemId);
+	const UCVRCatalogSubsystem* Catalog = UCVRCatalogSubsystem::Get(this);
+	const FCVRShopItem* Item = Catalog ? Catalog->FindItem(ItemId) : nullptr;
 	if (!PS || !Item) return;
 
 	CVR::FItemRequirements Req;
@@ -489,8 +504,102 @@ void ACVRGameMode::HandlePurchase(ACVRPlayerController* PC, FName ItemId)
 		return;
 	}
 	PS->GrantItem(ItemId);
+	if (Item->Category == ECVRItemCategory::Vehicle) PS->MutableVehicleConfig(ItemId);
 	SaveProfile(PS);
 	Notify(PC, FText::Format(LOCTEXT("Bought", "Comprado: {0}"), Item->DisplayName));
+}
+
+// ------------------------------------------------------------ garaje: mejoras y personalización
+
+void ACVRGameMode::HandleVehicleUpgrade(ACVRPlayerController* PC, FName VehicleId, ECVRVehicleUpgradeSlot Slot)
+{
+	ACVRPlayerState* PS = PC ? PC->GetPlayerState<ACVRPlayerState>() : nullptr;
+	const UCVRCatalogSubsystem* Catalog = UCVRCatalogSubsystem::Get(this);
+	if (!PS || !Catalog || Slot == ECVRVehicleUpgradeSlot::None) return;
+	if (!PS->OwnsItem(VehicleId))
+	{
+		Notify(PC, LOCTEXT("NoVehicle", "No tienes ese vehículo."));
+		return;
+	}
+
+	FCVRVehicleConfig& Config = PS->MutableVehicleConfig(VehicleId);
+	const int32 Next = Config.GetLevel(Slot) + 1;
+	if (Next > CVR::MaxUpgradeLevel)
+	{
+		Notify(PC, LOCTEXT("MaxLevel", "Esta mejora ya está al máximo."));
+		return;
+	}
+	const int32 ReqLevel = CVR::UpgradeRequiredPlayerLevel(Next);
+	if (PS->GetPlayerLevel() < ReqLevel)
+	{
+		Notify(PC, FText::Format(LOCTEXT("LevelReq", "Requiere nivel {0}."), ReqLevel));
+		return;
+	}
+	const int64 Price = Catalog->GetUpgradePrice(VehicleId, Slot, Next);
+	if (Price < 0 || !Economy()->Purchase(PS, Price, VehicleId))
+	{
+		Notify(PC, LOCTEXT("NoMoney", "No tienes suficiente dinero."));
+		return;
+	}
+	Config.SetLevel(Slot, Next);
+	SaveProfile(PS);
+	RefreshSpawnedVehicles(PS, VehicleId);
+	Notify(PC, FText::Format(LOCTEXT("Upgraded", "Mejora instalada: {0} nivel {1} (-{2})"),
+		UEnum::GetDisplayValueAsText(Slot), Next, Money(Price)));
+}
+
+void ACVRGameMode::HandleEquipVehicleItem(ACVRPlayerController* PC, FName VehicleId, FName ItemId)
+{
+	ACVRPlayerState* PS = PC ? PC->GetPlayerState<ACVRPlayerState>() : nullptr;
+	const UCVRCatalogSubsystem* Catalog = UCVRCatalogSubsystem::Get(this);
+	const FCVRShopItem* Item = Catalog ? Catalog->FindItem(ItemId) : nullptr;
+	if (!PS || !Item || !PS->OwnsItem(VehicleId)) return;
+	if (!PS->OwnsItem(ItemId))
+	{
+		Notify(PC, LOCTEXT("NotOwned", "Primero tienes que comprarlo en la tienda."));
+		return;
+	}
+
+	FCVRVehicleConfig& Config = PS->MutableVehicleConfig(VehicleId);
+	switch (Item->Category)
+	{
+	case ECVRItemCategory::VehiclePaint:  Config.Paint = ItemId; break;
+	case ECVRItemCategory::VehicleWheels: Config.Rims = ItemId; break;
+	case ECVRItemCategory::VehicleCosmetic:
+		if (Config.Cosmetics.Contains(ItemId)) Config.Cosmetics.Remove(ItemId);
+		else Config.Cosmetics.Add(ItemId);
+		break;
+	default:
+		return; // no es una pieza de vehículo
+	}
+	SaveProfile(PS);
+	RefreshSpawnedVehicles(PS, VehicleId);
+}
+
+void ACVRGameMode::HandleSelectVehicle(ACVRPlayerController* PC, FName VehicleId)
+{
+	ACVRPlayerState* PS = PC ? PC->GetPlayerState<ACVRPlayerState>() : nullptr;
+	const UCVRCatalogSubsystem* Catalog = UCVRCatalogSubsystem::Get(this);
+	const FCVRShopItem* Item = Catalog ? Catalog->FindItem(VehicleId) : nullptr;
+	if (!PS || !Item || Item->Category != ECVRItemCategory::Vehicle || !PS->OwnsItem(VehicleId)) return;
+	if (Item->Team != ECVRTeam::None && Item->Team != PS->GetTeam())
+	{
+		Notify(PC, LOCTEXT("WrongTeamVeh", "Ese vehículo es del otro bando."));
+		return;
+	}
+	PS->SetSelectedVehicle(VehicleId);
+	SaveProfile(PS);
+	Notify(PC, FText::Format(LOCTEXT("Selected", "Vehículo seleccionado: {0}"), Item->DisplayName));
+}
+
+void ACVRGameMode::RefreshSpawnedVehicles(ACVRPlayerState* PS, FName VehicleId) const
+{
+	FCVRVehicleConfig Config;
+	if (!PS->GetVehicleConfig(VehicleId, Config)) return;
+	for (TActorIterator<ACVRVehicle> It(GetWorld()); It; ++It)
+	{
+		if (It->GetOwnerPlayer() == PS && It->GetArchetypeId() == VehicleId) It->ApplyConfig(Config);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

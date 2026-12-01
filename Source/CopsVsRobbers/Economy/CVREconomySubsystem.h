@@ -62,6 +62,11 @@ public:
 	int64 ChargeFine(ACVRPlayerState* PS, int64 Amount, CVR::ETxType Type);
 	int64 ForfeitCarried(ACVRPlayerState* PS);
 
+#if WITH_EDITOR
+	/** Solo en el editor (PIE): dinero de prueba. No existe en el juego empaquetado. */
+	void DevGrant(ACVRPlayerState* PS, int64 Amount);
+#endif
+
 	void RecordAssist(ACVRPlayerState* Robber, ACVRPlayerState* Officer, ECVRAssistKind Kind, float Amount, bool bSiren = false);
 	void ClearAssists(ACVRPlayerState* Robber);
 

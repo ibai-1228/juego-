@@ -5,5 +5,5 @@ cd "$(dirname "$0")"
 SRC=../Source/CopsVsRobbers/Rules
 OUT="${TMPDIR:-/tmp}/cvr_rules_tests"
 ${CXX:-g++} -std=c++20 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
-  RulesTests.cpp "$SRC/CVREconomyLedger.cpp" "$SRC/CVRArrestRules.cpp" "$SRC/CVRProgressionRules.cpp" "$SRC/CVRKeyBindings.cpp" -o "$OUT"
+  RulesTests.cpp "$SRC/CVREconomyLedger.cpp" "$SRC/CVRArrestRules.cpp" "$SRC/CVRProgressionRules.cpp" "$SRC/CVRKeyBindings.cpp" "$SRC/CVRVehicleTuning.cpp" -o "$OUT"
 "$OUT"

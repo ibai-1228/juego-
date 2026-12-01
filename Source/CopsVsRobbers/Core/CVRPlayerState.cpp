@@ -17,6 +17,9 @@ void ACVRPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(ACVRPlayerState, WantedLevel);
 	DOREPLIFETIME(ACVRPlayerState, Stats);
 	DOREPLIFETIME_CONDITION(ACVRPlayerState, OwnedItems, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(ACVRPlayerState, Garage, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(ACVRPlayerState, SelectedPoliceVehicle, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(ACVRPlayerState, SelectedRobberVehicle, COND_OwnerOnly);
 }
 
 float ACVRPlayerState::GetLevelProgress() const
@@ -71,6 +74,9 @@ void ACVRPlayerState::ApplyProfile(const FCVRProfile& Profile)
 	XP = Profile.XP;
 	OwnedItems = Profile.OwnedItems;
 	Stats = Profile.Stats;
+	Garage = Profile.Garage;
+	SelectedPoliceVehicle = Profile.SelectedPoliceVehicle;
+	SelectedRobberVehicle = Profile.SelectedRobberVehicle;
 	OnRep_XP(XP);
 }
 
@@ -81,6 +87,9 @@ FCVRProfile ACVRPlayerState::BuildProfile(int64 BankFromEconomy) const
 	P.XP = XP;
 	P.OwnedItems = OwnedItems;
 	P.Stats = Stats;
+	P.Garage = Garage;
+	P.SelectedPoliceVehicle = SelectedPoliceVehicle;
+	P.SelectedRobberVehicle = SelectedRobberVehicle;
 	return P;
 }
 
@@ -94,4 +103,32 @@ void ACVRPlayerState::OnRep_XP(int64 OldXP)
 	const int32 NewLevel = GetPlayerLevel();
 	if (NewLevel > OldLevel) OnLevelUp.Broadcast(NewLevel, int32(XP - OldXP));
 	OnEconomyChanged.Broadcast();
+}
+
+bool ACVRPlayerState::GetVehicleConfig(FName VehicleId, FCVRVehicleConfig& Out) const
+{
+	for (const FCVRVehicleConfig& C : Garage)
+	{
+		if (C.VehicleId == VehicleId) { Out = C; return true; }
+	}
+	return false;
+}
+
+FCVRVehicleConfig& ACVRPlayerState::MutableVehicleConfig(FName VehicleId)
+{
+	check(HasAuthority());
+	for (FCVRVehicleConfig& C : Garage)
+	{
+		if (C.VehicleId == VehicleId) return C;
+	}
+	FCVRVehicleConfig& New = Garage.AddDefaulted_GetRef();
+	New.VehicleId = VehicleId;
+	New.UpgradeLevels.SetNumZeroed(7);
+	return New;
+}
+
+void ACVRPlayerState::SetSelectedVehicle(FName VehicleId)
+{
+	check(HasAuthority());
+	(Team == ECVRTeam::Police ? SelectedPoliceVehicle : SelectedRobberVehicle) = VehicleId;
 }

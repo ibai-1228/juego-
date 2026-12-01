@@ -3,6 +3,7 @@
 #include "Weapons/CVRWeapon.h"
 #include "Vehicles/CVRVehicle.h"
 #include "Heists/CVRHeistTarget.h"
+#include "Catalog/CVRCatalogSubsystem.h"
 #include "Core/CVRGameMode.h"
 #include "Core/CVRPlayerState.h"
 #include "Core/CVRPlayerController.h"
@@ -105,12 +106,12 @@ void ACVRCharacter::PossessedBy(AController* NewController)
 
 	// Equipo comprado en la tienda.
 	const ACVRPlayerState* PS = GetPlayerState<ACVRPlayerState>();
-	const ACVRGameMode* GM = GetWorld()->GetAuthGameMode<ACVRGameMode>();
-	if (PS && GM)
+	const UCVRCatalogSubsystem* Catalog = UCVRCatalogSubsystem::Get(this);
+	if (PS && Catalog)
 	{
 		for (const FName& ItemId : PS->GetOwnedItems())
 		{
-			const FCVRShopItem* Item = GM->FindShopItem(ItemId);
+			const FCVRShopItem* Item = Catalog->FindItem(ItemId);
 			if (!Item || (Item->Team != ECVRTeam::None && Item->Team != PS->GetTeam())) continue;
 			if (Item->Category == ECVRItemCategory::Tool) Tools.AddUnique(ItemId);
 			if (Item->Category == ECVRItemCategory::Weapon)

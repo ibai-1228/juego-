@@ -36,6 +36,10 @@ public:
 	// --- Entradas desde otros sistemas (todas en servidor) ---
 	void HandleTeamSelection(ACVRPlayerController* PC, ECVRTeam Team);
 	void HandlePurchase(ACVRPlayerController* PC, FName ItemId);
+	void HandleVehicleUpgrade(ACVRPlayerController* PC, FName VehicleId, ECVRVehicleUpgradeSlot Slot);
+	/** Pintura / llantas / accesorio (los accesorios se ponen y quitan con la misma llamada). */
+	void HandleEquipVehicleItem(ACVRPlayerController* PC, FName VehicleId, FName ItemId);
+	void HandleSelectVehicle(ACVRPlayerController* PC, FName VehicleId);
 
 	void RaisePoliceAlert(const FText& Description, const FVector& Location, int32 Severity, AActor* Source);
 	void ReportGunfire(ACVRCharacter* Shooter, float Radius);
@@ -58,13 +62,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Rules")
 	static bool AreEnemies(const AController* A, const AController* B);
 
-	const FCVRShopItem* FindShopItem(FName ItemId) const;
 	void SaveProfile(ACVRPlayerState* PS) const;
 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Classes") TSubclassOf<ACVRCharacter> PoliceCharacterClass;
 	UPROPERTY(EditDefaultsOnly, Category = "Classes") TSubclassOf<ACVRCharacter> RobberCharacterClass;
-	UPROPERTY(EditDefaultsOnly, Category = "Data") TObjectPtr<UDataTable> ShopTable;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Rules|Teams") int32 MaxTeamImbalance = 2;
 	UPROPERTY(EditDefaultsOnly, Category = "Rules|Jail") float JailSecondsPerWantedLevel = 20.f;
@@ -93,6 +95,9 @@ private:
 	void Notify(AController* C, const FText& Message) const;
 	void RespawnAfter(AController* C, float Delay, FName SpawnTag);
 	void UpdatePursuits();
+	void GrantFreeVehicles(ACVRPlayerState* PS) const;
+	/** Aplica la nueva configuración a los coches de ese jugador que ya estén en el mapa. */
+	void RefreshSpawnedVehicles(ACVRPlayerState* PS, FName VehicleId) const;
 
 	TMap<TWeakObjectPtr<AController>, FName> PendingSpawnTag;
 	TMap<TWeakObjectPtr<AController>, ECVRTeam> RequestedTeam;

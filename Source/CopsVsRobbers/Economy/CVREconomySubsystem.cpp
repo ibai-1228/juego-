@@ -137,6 +137,14 @@ int64 UCVREconomySubsystem::ForfeitCarried(ACVRPlayerState* PS)
 	return Lost;
 }
 
+#if WITH_EDITOR
+void UCVREconomySubsystem::DevGrant(ACVRPlayerState* PS, int64 Amount)
+{
+	Ledger.Reward(IdOf(PS), Amount, CVR::ETxType::StartingFunds, ToKey(NextKey(TEXT("dev"))));
+	Sync(PS);
+}
+#endif
+
 void UCVREconomySubsystem::RecordAssist(ACVRPlayerState* Robber, ACVRPlayerState* Officer, ECVRAssistKind Kind, float Amount, bool bSiren)
 {
 	Assists.Record(IdOf(Robber), IdOf(Officer), static_cast<CVR::EAssistKind>(Kind), Amount, Now(), bSiren);

@@ -42,6 +42,9 @@ struct FCVRProfile
 	UPROPERTY(SaveGame) int64 XP = 0;
 	UPROPERTY(SaveGame) TArray<FName> OwnedItems;
 	UPROPERTY(SaveGame) FCVRPlayerStats Stats;
+	UPROPERTY(SaveGame) TArray<FCVRVehicleConfig> Garage;
+	UPROPERTY(SaveGame) FName SelectedPoliceVehicle = NAME_None;
+	UPROPERTY(SaveGame) FName SelectedRobberVehicle = NAME_None;
 };
 
 /**
@@ -72,6 +75,10 @@ public:
 	UFUNCTION(BlueprintPure) const FCVRPlayerStats& GetStats() const { return Stats; }
 	UFUNCTION(BlueprintPure) const TArray<FName>& GetOwnedItems() const { return OwnedItems; }
 	UFUNCTION(BlueprintPure) bool OwnsItem(FName ItemId) const { return OwnedItems.Contains(ItemId); }
+	UFUNCTION(BlueprintPure) const TArray<FCVRVehicleConfig>& GetGarage() const { return Garage; }
+	UFUNCTION(BlueprintPure) bool GetVehicleConfig(FName VehicleId, FCVRVehicleConfig& Out) const;
+	/** Vehículo elegido para el bando actual (None = el gratuito por defecto). */
+	UFUNCTION(BlueprintPure) FName GetSelectedVehicle() const { return Team == ECVRTeam::Police ? SelectedPoliceVehicle : SelectedRobberVehicle; }
 
 	// --- Solo servidor ---
 	void SetTeam(ECVRTeam NewTeam);
@@ -79,6 +86,9 @@ public:
 	void SetWantedLevel(int32 NewLevel);
 	void AddWantedLevel(int32 Delta) { SetWantedLevel(WantedLevel + Delta); }
 	void GrantItem(FName ItemId) { OwnedItems.AddUnique(ItemId); }
+	/** Crea la entrada del garaje si no existe y la devuelve. */
+	FCVRVehicleConfig& MutableVehicleConfig(FName VehicleId);
+	void SetSelectedVehicle(FName VehicleId);
 	FCVRPlayerStats& MutableStats() { return Stats; }
 
 	void ApplyProfile(const FCVRProfile& Profile);
@@ -106,6 +116,9 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_Wanted) int32 WantedLevel = 0;
 	UPROPERTY(Replicated) FCVRPlayerStats Stats;
 	UPROPERTY(Replicated) TArray<FName> OwnedItems;
+	UPROPERTY(Replicated) TArray<FCVRVehicleConfig> Garage;
+	UPROPERTY(Replicated) FName SelectedPoliceVehicle = NAME_None;
+	UPROPERTY(Replicated) FName SelectedRobberVehicle = NAME_None;
 
 	UFUNCTION() void OnRep_Team();
 	UFUNCTION() void OnRep_Economy();

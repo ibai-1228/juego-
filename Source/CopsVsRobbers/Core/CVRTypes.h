@@ -201,4 +201,47 @@ struct FCVRShopItem : public FTableRowBase
 	/** Malla (estática o esquelética) para la vista previa 3D de la tienda. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TSoftObjectPtr<UObject> PreviewAsset;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TSoftObjectPtr<UTexture2D> Icon;
+	/** Accesorios de vehículo (alerones, defensas...): socket de la malla donde se coloca PreviewAsset. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName AttachSocket = NAME_None;
+};
+
+/** Configuración de UN vehículo del jugador (se guarda en el perfil y se replica al coche). */
+USTRUCT(BlueprintType)
+struct FCVRVehicleConfig
+{
+	GENERATED_BODY()
+
+	UPROPERTY(SaveGame, BlueprintReadOnly) FName VehicleId = NAME_None;
+	/** Nivel 0-3 por ranura, en el orden de ECVRVehicleUpgradeSlot sin "None" (Engine..Armor). */
+	UPROPERTY(SaveGame, BlueprintReadOnly) TArray<int32> UpgradeLevels;
+	UPROPERTY(SaveGame, BlueprintReadOnly) FName Paint = NAME_None;
+	UPROPERTY(SaveGame, BlueprintReadOnly) FName Rims = NAME_None;
+	UPROPERTY(SaveGame, BlueprintReadOnly) TArray<FName> Cosmetics;
+
+	int32 GetLevel(ECVRVehicleUpgradeSlot Slot) const
+	{
+		const int32 Index = int32(Slot) - 1;
+		return UpgradeLevels.IsValidIndex(Index) ? UpgradeLevels[Index] : 0;
+	}
+	void SetLevel(ECVRVehicleUpgradeSlot Slot, int32 Level)
+	{
+		const int32 Index = int32(Slot) - 1;
+		if (Index < 0 || Index >= 7) return;
+		if (UpgradeLevels.Num() < 7) UpgradeLevels.SetNumZeroed(7);
+		UpgradeLevels[Index] = FMath::Clamp(Level, 0, 3);
+	}
+};
+
+/** Estadísticas 0-100 para las barras de la tienda y el garaje. */
+USTRUCT(BlueprintType)
+struct FCVRVehicleRatings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly) int32 Speed = 0;
+	UPROPERTY(BlueprintReadOnly) int32 Acceleration = 0;
+	UPROPERTY(BlueprintReadOnly) int32 Handling = 0;
+	UPROPERTY(BlueprintReadOnly) int32 Braking = 0;
+	UPROPERTY(BlueprintReadOnly) int32 Durability = 0;
+	UPROPERTY(BlueprintReadOnly) float TopSpeedKmh = 0.f;
 };

@@ -5,26 +5,34 @@
 #include "InputActionValue.h"
 #include "Core/CVRTypes.h"
 #include "Interaction/CVRInteractable.h"
+#include "Rules/CVRVehicleTuning.h"
 #include "CVRVehicle.generated.h"
 
 class UCameraComponent;
 class USpringArmComponent;
 class USpotLightComponent;
 class USoundBase;
+class UAudioComponent;
+class UPointLightComponent;
+class UStaticMeshComponent;
 class UCVRHealthComponent;
 class ACVRCharacter;
 class ACVRTrafficLane;
 
-/** Personalización replicada del vehículo. */
+/** Valores de fábrica editables en el Blueprint (se usan si el coche no tiene fila en DT_Shop, p. ej. tráfico). */
 USTRUCT(BlueprintType)
-struct FCVRVehicleLook
+struct FCVRVehicleStats
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor PaintColor = FLinearColor(0.05f, 0.05f, 0.06f);
-	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 EngineLevel = 0;  // 0-3
-	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 ArmorLevel = 0;   // 0-3
-	UPROPERTY(EditAnywhere, BlueprintReadWrite) FName SkinId = NAME_None;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float TorqueNm = 500.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float TopSpeedKmh = 180.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MassKg = 1450.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float BrakeTorque = 1500.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float TireGrip = 1.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float DragCoefficient = 0.32f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Durability = 1000.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Stability = 1.f;
 };
 
 /**
@@ -56,8 +64,16 @@ public:
 	UFUNCTION(BlueprintPure) bool IsWrecked() const { return bWrecked; }
 	UFUNCTION(BlueprintPure) float GetSpeedKmh() const;
 
+	UFUNCTION(BlueprintPure) FName GetArchetypeId() const { return ArchetypeId; }
+	UFUNCTION(BlueprintPure) const FCVRVehicleConfig& GetConfig() const { return Config; }
+	UFUNCTION(BlueprintPure) float GetTopSpeedKmh() const { return float(Tuning.TopSpeedKmh); }
+	APlayerState* GetOwnerPlayer() const { return OwnerPlayer.Get(); }
+
 	// Servidor
-	void ApplyLook(const FCVRVehicleLook& NewLook);
+	/** Fija el modelo (fila de DT_Shop): plazas, sirena, bando y valores de fábrica. */
+	void ApplyArchetype(FName VehicleId);
+	/** Mejoras y personalización del jugador; se replica y se aplica en todas las máquinas. */
+	void ApplyConfig(const FCVRVehicleConfig& NewConfig);
 	void SetTrafficLane(ACVRTrafficLane* Lane);
 	void SetOwnerPlayer(APlayerState* PS) { OwnerPlayer = PS; }
 	/** Frenar en seco (peatón asustado delante, policía cortando el paso...). */
@@ -73,6 +89,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vehicle") bool bHasSiren = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vehicle") int32 MaxPassengers = 3;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vehicle") float ForceEntryTime = 4.f;
+	/** Coches colocados en el mapa: modelo del catálogo que se aplica al empezar (vacío = DefaultStats). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vehicle") FName InitialArchetype = NAME_None;
 
 protected:
 	virtual void BeginPlay() override;
@@ -87,6 +105,17 @@ protected:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USpotLightComponent> HeadlightLeft;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USpotLightComponent> HeadlightRight;
 	UPROPERTY(EditDefaultsOnly, Category = "Audio") TObjectPtr<USoundBase> HornSound;
+	UPROPERTY(EditDefaultsOnly, Category = "Audio") TObjectPtr<USoundBase> DoorSound;
+	/** Sonido de motor (MetaSound recomendado) con parámetros "RPM" (0-1), "Throttle" (0-1) y "SpeedKmh". */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UAudioComponent> EngineAudio;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UAudioComponent> SirenAudio;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UPointLightComponent> SirenLightRed;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UPointLightComponent> SirenLightBlue;
+
+	/** Valores de fábrica si no hay fila en el catálogo. */
+	UPROPERTY(EditAnywhere, Category = "Tuning") FCVRVehicleStats DefaultStats;
+	/** Fracción del agarre trasero al derrapar con freno de mano. */
+	UPROPERTY(EditDefaultsOnly, Category = "Tuning") float DriftRearGrip = 0.7f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Damage") float CollisionDamageScale = 0.00004f;
 	UPROPERTY(EditDefaultsOnly, Category = "Damage") float MinImpulseForDamage = 150000.f;
@@ -98,14 +127,15 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_Siren, BlueprintReadOnly) bool bSirenOn = false;
 	UPROPERTY(ReplicatedUsing = OnRep_Lights, BlueprintReadOnly) bool bLightsOn = false;
 	UPROPERTY(ReplicatedUsing = OnRep_Wrecked, BlueprintReadOnly) bool bWrecked = false;
-	UPROPERTY(ReplicatedUsing = OnRep_Look, BlueprintReadOnly) FCVRVehicleLook Look;
+	UPROPERTY(ReplicatedUsing = OnRep_Config, BlueprintReadOnly) FName ArchetypeId = NAME_None;
+	UPROPERTY(ReplicatedUsing = OnRep_Config, BlueprintReadOnly) FCVRVehicleConfig Config;
 	UPROPERTY(Replicated, BlueprintReadOnly) TObjectPtr<ACVRCharacter> Driver;
 	UPROPERTY(Replicated, BlueprintReadOnly) TArray<TObjectPtr<ACVRCharacter>> Passengers;
 
 	UFUNCTION() void OnRep_Siren();
 	UFUNCTION() void OnRep_Lights();
 	UFUNCTION() void OnRep_Wrecked();
-	UFUNCTION() void OnRep_Look();
+	UFUNCTION() void OnRep_Config();
 
 	/** BP: luces y sonido de sirena. */
 	UFUNCTION(BlueprintImplementableEvent) void OnSirenChanged(bool bOn);
@@ -114,7 +144,9 @@ protected:
 	/** BP: deformación / decals / humo según el porcentaje de vida y el punto de impacto. */
 	UFUNCTION(BlueprintImplementableEvent) void OnVehicleDamaged(float HealthPercent, FVector ImpactPoint);
 	UFUNCTION(BlueprintImplementableEvent) void OnVehicleWrecked();
-	UFUNCTION(BlueprintImplementableEvent) void OnLookApplied(const FCVRVehicleLook& NewLook);
+	/** BP: piezas estéticas extra (las pinturas, llantas y accesorios con socket ya los aplica C++). */
+	UFUNCTION(BlueprintImplementableEvent) void OnConfigApplied(const FCVRVehicleConfig& AppliedConfig);
+	UFUNCTION(NetMulticast, Unreliable) void Multicast_Door();
 
 	UFUNCTION(NetMulticast, Unreliable) void Multicast_Damaged(float HealthPercent, FVector_NetQuantize Point);
 
@@ -155,5 +187,15 @@ private:
 	float LaneDistance = 0.f;
 	float PanicUntil = 0.f;
 	float LastDamageTime = 0.f;
-	float BaseEngineTorque = 0.f;
+	void RecomputeAndApply();
+	void ApplyPhysics();
+	void ApplyVisuals();
+	void TickDrivingAssists(float DeltaSeconds);
+	void TickAudioAndLights(float DeltaSeconds);
+
+	CVR::FVehicleTuning Tuning;
+	TArray<float> BaseWheelFriction;
+	bool bDrifting = false;
+	float SirenFlashTime = 0.f;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> CosmeticComponents;
 };

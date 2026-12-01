@@ -3,11 +3,13 @@ Prepara el proyecto dentro del editor de Unreal (UE 5.5):
   1. Crea /Game/Data/DT_Heists y /Game/Data/DT_Shop a partir de Content/Data/*.json
   2. Crea el mapa de pruebas /Game/Maps/L_Sandbox con iluminación Lumen, PlayerStarts por equipo,
      una tienda atracable y un piso franco.
+  3. (Fase 3) Si está el pack "Vehicle" de Epic, crea los 9 BP_Veh_* (hijos de CVRVehicle) a partir de
+     SportsCar_Pawn / OffroadCar_Pawn y añade al mapa dos garajes y coches aparcados.
 
 Uso: Editor → Tools → Execute Python Script… → Scripts/setup_sandbox.py
      (o en la consola de Python del editor:  exec(open(r"<ruta>/Scripts/setup_sandbox.py").read()) )
 
-Es idempotente: si los assets ya existen, los actualiza; el mapa solo se crea si no existe.
+Es idempotente: se puede ejecutar varias veces; solo añade lo que falte (los actores se buscan por su etiqueta).
 Las piezas de geometría del mapa son "blockout" de pruebas (no arte final).
 """
 import os
@@ -66,9 +68,14 @@ def blockout(label, loc, scale, mesh="/Engine/BasicShapes/Cube.Cube"):
     return a
 
 
+def has_actor(label):
+    return any(a.get_actor_label() == label for a in actors.get_all_level_actors())
+
+
 def build_map(heists_table):
     if eal.does_asset_exist(MAP_PATH):
-        log("El mapa ya existe; no se sobrescribe. Bórralo para regenerarlo.")
+        levels.load_level(MAP_PATH)
+        log("Mapa existente cargado: solo se añadirá lo que falte.")
         return
     levels.new_level(MAP_PATH)
 
@@ -116,10 +123,72 @@ def build_map(heists_table):
     log("Mapa creado: " + MAP_PATH)
 
 
+# ------------------------------------------------------------------ Fase 3: vehículos
+
+TEMPLATE_SPORTS = "/Game/VehicleTemplate/Blueprints/SportsCar/SportsCar_Pawn"
+TEMPLATE_OFFROAD = "/Game/VehicleTemplate/Blueprints/OffroadCar/OffroadCar_Pawn"
+# Modelo provisional de cada vehículo hasta tener el arte definitivo (ver docs/VEHICLES.md).
+VEHICLE_BASES = {
+    "Veh_Rob_Compact": TEMPLATE_SPORTS, "Veh_Rob_Sports": TEMPLATE_SPORTS, "Veh_Rob_Luxury": TEMPLATE_SPORTS,
+    "Veh_Rob_Offroad": TEMPLATE_OFFROAD, "Veh_Rob_Van": TEMPLATE_OFFROAD,
+    "Veh_Pol_Patrol": TEMPLATE_SPORTS, "Veh_Pol_Sports": TEMPLATE_SPORTS,
+    "Veh_Pol_SUV": TEMPLATE_OFFROAD, "Veh_Pol_Intervention": TEMPLATE_OFFROAD,
+}
+
+
+def make_vehicle_blueprints():
+    if not (eal.does_asset_exist(TEMPLATE_SPORTS) and eal.does_asset_exist(TEMPLATE_OFFROAD)):
+        unreal.log_warning("[CVR setup] Falta el pack Vehicle: Content Browser → Add → Add Feature or Content Pack → "
+                           "Vehicle. Sin él no se crean los BP_Veh_*.")
+        return {}
+    parent = unreal.load_class(None, "/Script/CopsVsRobbers.CVRVehicle")
+    created = {}
+    for vehicle_id, template in VEHICLE_BASES.items():
+        path = "/Game/Vehicles/BP_" + vehicle_id
+        if not eal.does_asset_exist(path):
+            eal.duplicate_asset(template, path)
+            bp = eal.load_asset(path)
+            unreal.BlueprintEditorLibrary.reparent_blueprint(bp, parent)
+            unreal.BlueprintEditorLibrary.compile_blueprint(bp)
+            eal.save_loaded_asset(bp)
+            log("Creado " + path)
+        created[vehicle_id] = unreal.load_class(None, path + ".BP_" + vehicle_id + "_C")
+    return created
+
+
+def add_vehicle_actors(classes):
+    if not classes:
+        return
+    for label, team, loc, police_cls, robber_cls in (
+            ("Garage_Robbers", "ROBBERS", (-3000, 3200, 100), None, "Veh_Rob_Compact"),
+            ("Garage_Police", "POLICE", (-2200, -3600, 100), "Veh_Pol_Patrol", None)):
+        if has_actor(label):
+            continue
+        g = spawn(unreal.CVRGarage, loc, label=label)
+        g.set_editor_property("team", getattr(unreal.CVRTeam, team))
+        if police_cls:
+            g.set_editor_property("default_police_vehicle", classes[police_cls])
+        if robber_cls:
+            g.set_editor_property("default_robber_vehicle", classes[robber_cls])
+
+    # Coches aparcados para probar conducción, robo (forzar) y diferencias entre modelos.
+    parked = (("Parked_Furia", "Veh_Rob_Sports", (-2600, 1200, 120), 0.0),
+              ("Parked_Coloso", "Veh_Rob_Offroad", (-2600, 600, 120), 0.0),
+              ("Parked_Rayo", "Veh_Pol_Sports", (-1500, -2600, 120), 90.0),
+              ("Parked_Ariete", "Veh_Pol_Intervention", (-900, -2600, 120), 90.0))
+    for label, vehicle_id, loc, yaw in parked:
+        if has_actor(label):
+            continue
+        car = spawn(classes[vehicle_id], loc, yaw=yaw, label=label)
+        car.set_editor_property("initial_archetype", vehicle_id)
+    levels.save_current_level()
+
+
 def main():
     heists = make_datatable("DT_Heists", "/Script/CopsVsRobbers.CVRHeistDefinition", "DT_Heists.json")
     make_datatable("DT_Shop", "/Script/CopsVsRobbers.CVRShopItem", "DT_Shop.json")
     build_map(heists)
+    add_vehicle_actors(make_vehicle_blueprints())
     if not eal.does_asset_exist("/Game/Characters/Mannequins/Meshes/SKM_Manny"):
         unreal.log_warning("[CVR setup] Falta el maniquí: Content Browser → Add → Add Feature or Content Pack → "
                            "Third Person. Sin él el personaje no tendrá malla.")

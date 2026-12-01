@@ -1,6 +1,6 @@
 #include "World/CVRGarage.h"
 #include "Characters/CVRCharacter.h"
-#include "Core/CVRGameMode.h"
+#include "Catalog/CVRCatalogSubsystem.h"
 #include "Core/CVRPlayerState.h"
 #include "Core/CVRPlayerController.h"
 #include "Vehicles/CVRVehicle.h"
@@ -39,30 +39,39 @@ FText ACVRGarage::GetInteractPrompt(const ACVRCharacter* By) const
 void ACVRGarage::OnInteractCompleted(ACVRCharacter* By)
 {
 	ACVRPlayerState* PS = By->GetPlayerState<ACVRPlayerState>();
-	const ACVRGameMode* GM = GetWorld()->GetAuthGameMode<ACVRGameMode>();
-	if (!PS || !GM) return;
+	const UCVRCatalogSubsystem* Catalog = UCVRCatalogSubsystem::Get(this);
+	if (!PS || !Catalog) return;
 
-	// Elegir vehículo y personalización a partir de lo comprado.
-	TSubclassOf<ACVRVehicle> VehicleClass = PS->GetTeam() == ECVRTeam::Police ? DefaultPoliceVehicle : DefaultRobberVehicle;
-	FCVRVehicleLook Look;
-	for (const FName& Id : PS->GetOwnedItems())
+	auto Usable = [&](FName Id)
 	{
-		const FCVRShopItem* Item = GM->FindShopItem(Id);
-		if (!Item || (Item->Team != ECVRTeam::None && Item->Team != PS->GetTeam())) continue;
-		switch (Item->Category)
+		const FCVRShopItem* Item = Catalog->FindItem(Id);
+		return Item && Item->Category == ECVRItemCategory::Vehicle && PS->OwnsItem(Id)
+			&& (Item->Team == ECVRTeam::None || Item->Team == PS->GetTeam());
+	};
+
+	// 1) El elegido en el garaje; 2) si no vale, el primero gratuito de su bando.
+	FName VehicleId = PS->GetSelectedVehicle();
+	if (!Usable(VehicleId))
+	{
+		VehicleId = NAME_None;
+		for (const FName& Id : Catalog->GetItemIds(ECVRItemCategory::Vehicle, PS->GetTeam()))
 		{
-		case ECVRItemCategory::Vehicle:
-			if (UClass* C = Item->ActorClass.LoadSynchronous()) { if (C->IsChildOf<ACVRVehicle>()) VehicleClass = C; }
-			break;
-		case ECVRItemCategory::VehiclePaint: Look.PaintColor = Item->Color; Look.SkinId = Id; break;
-		case ECVRItemCategory::VehicleUpgrade:
-			if (Item->UpgradeSlot == ECVRVehicleUpgradeSlot::Engine) Look.EngineLevel = FMath::Max(Look.EngineLevel, Item->Value);
-			if (Item->UpgradeSlot == ECVRVehicleUpgradeSlot::Armor)  Look.ArmorLevel = FMath::Max(Look.ArmorLevel, Item->Value);
-			break;
-		default: break;
+			const FCVRShopItem* Item = Catalog->FindItem(Id);
+			if (Usable(Id) && Item->Price == 0) { VehicleId = Id; break; }
 		}
 	}
-	if (!VehicleClass) return;
+
+	const FCVRShopItem* Item = Catalog->FindItem(VehicleId);
+	UClass* VehicleClass = Item ? Item->ActorClass.LoadSynchronous() : nullptr;
+	if (!VehicleClass || !VehicleClass->IsChildOf<ACVRVehicle>())
+	{
+		VehicleClass = PS->GetTeam() == ECVRTeam::Police ? DefaultPoliceVehicle.Get() : DefaultRobberVehicle.Get();
+	}
+	if (!VehicleClass)
+	{
+		if (auto* PC = Cast<ACVRPlayerController>(By->GetController())) PC->Client_Notify(LOCTEXT("NoClass", "Este garaje no tiene vehículos configurados."));
+		return;
+	}
 
 	if (TWeakObjectPtr<ACVRVehicle>* Old = ActiveVehicles.Find(PS))
 	{
@@ -78,7 +87,12 @@ void ACVRGarage::OnInteractCompleted(ACVRCharacter* By)
 		return;
 	}
 	V->SetOwnerPlayer(PS);
-	V->ApplyLook(Look);
+	if (!VehicleId.IsNone())
+	{
+		V->ApplyArchetype(VehicleId);
+		FCVRVehicleConfig Config;
+		if (PS->GetVehicleConfig(VehicleId, Config)) V->ApplyConfig(Config);
+	}
 	ActiveVehicles.Add(PS, V);
 }
 
