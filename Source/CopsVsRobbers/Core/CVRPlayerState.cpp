@@ -10,35 +10,22 @@ void ACVRPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ACVRPlayerState, Team);
-	DOREPLIFETIME(ACVRPlayerState, CarriedCash);
-	DOREPLIFETIME(ACVRPlayerState, Bank);
+	DOREPLIFETIME(ACVRPlayerState, CarriedCash);   // visible para todos: la policía sabe cuánto lleva
+	DOREPLIFETIME_CONDITION(ACVRPlayerState, Bank, COND_OwnerOnly);
+	DOREPLIFETIME(ACVRPlayerState, MatchStolen);
 	DOREPLIFETIME(ACVRPlayerState, XP);
 	DOREPLIFETIME(ACVRPlayerState, WantedLevel);
-	DOREPLIFETIME(ACVRPlayerState, Arrests);
+	DOREPLIFETIME(ACVRPlayerState, Stats);
 	DOREPLIFETIME_CONDITION(ACVRPlayerState, OwnedItems, COND_OwnerOnly);
 }
 
-void ACVRPlayerState::CopyProperties(APlayerState* PlayerState)
+float ACVRPlayerState::GetLevelProgress() const
 {
-	Super::CopyProperties(PlayerState);
-	if (ACVRPlayerState* PS = Cast<ACVRPlayerState>(PlayerState))
-	{
-		PS->Team = Team;
-		PS->Bank = Bank;
-		PS->XP = XP;
-		PS->OwnedItems = OwnedItems;
-	}
-}
-
-int32 ACVRPlayerState::GetPlayerLevel() const
-{
-	// Curva suave: nivel N requiere 250 * N^1.5 XP acumulada.
-	int32 Level = 1;
-	while (Level < 100 && XP >= FMath::RoundToInt(250.f * FMath::Pow(float(Level), 1.5f)))
-	{
-		++Level;
-	}
-	return Level;
+	const int32 Level = GetPlayerLevel();
+	if (Level >= CVR::MaxLevel) return 1.f;
+	const int64 Cur = CVR::XPForLevel(Level);
+	const int64 Next = CVR::XPForLevel(Level + 1);
+	return float(double(XP - Cur) / double(FMath::Max<int64>(Next - Cur, 1)));
 }
 
 void ACVRPlayerState::SetTeam(ECVRTeam NewTeam)
@@ -48,71 +35,63 @@ void ACVRPlayerState::SetTeam(ECVRTeam NewTeam)
 	OnRep_Team();
 }
 
-void ACVRPlayerState::AddCarriedCash(int32 Amount)
+void ACVRPlayerState::AwardXP(CVR::EXPEvent Event, int64 Magnitude)
 {
-	check(HasAuthority());
-	CarriedCash = FMath::Max(0, CarriedCash + Amount);
-	OnRep_Economy();
+	AddXPRaw(CVR::XPFor(Event, Magnitude));
 }
 
-int32 ACVRPlayerState::TakeCarriedCash()
+void ACVRPlayerState::AddXPRaw(int32 Amount)
 {
 	check(HasAuthority());
-	const int32 Out = CarriedCash;
-	CarriedCash = 0;
-	OnRep_Economy();
-	return Out;
-}
-
-int32 ACVRPlayerState::DepositCarriedCash()
-{
-	check(HasAuthority());
-	const int32 Amount = CarriedCash;
-	Bank += Amount;
-	CarriedCash = 0;
-	OnRep_Economy();
-	return Amount;
-}
-
-void ACVRPlayerState::AddBank(int32 Amount)
-{
-	check(HasAuthority());
-	Bank = FMath::Max(0, Bank + Amount);
-	OnRep_Economy();
-}
-
-bool ACVRPlayerState::SpendBank(int32 Amount)
-{
-	check(HasAuthority());
-	if (Amount < 0 || Bank < Amount) return false;
-	Bank -= Amount;
-	OnRep_Economy();
-	return true;
-}
-
-void ACVRPlayerState::AddXP(int32 Amount)
-{
-	check(HasAuthority());
-	XP += FMath::Max(0, Amount);
-	OnRep_Economy();
+	if (Amount <= 0) return;
+	const int64 Old = XP;
+	XP += Amount;
+	OnRep_XP(Old);
 }
 
 void ACVRPlayerState::SetWantedLevel(int32 NewLevel)
 {
 	check(HasAuthority());
 	WantedLevel = FMath::Clamp(NewLevel, 0, MaxWantedLevel);
+	PeakWantedLevel = FMath::Max(PeakWantedLevel, WantedLevel);
 	OnRep_Wanted();
 }
 
-void ACVRPlayerState::LoadFromSave(int32 InBank, int32 InXP, const TArray<FName>& InItems)
+void ACVRPlayerState::SetBalancesFromEconomy(int64 InCarried, int64 InBank, int64 InMatchStolen)
+{
+	CarriedCash = InCarried;
+	Bank = InBank;
+	MatchStolen = InMatchStolen;
+	OnRep_Economy();
+}
+
+void ACVRPlayerState::ApplyProfile(const FCVRProfile& Profile)
 {
 	check(HasAuthority());
-	Bank = InBank;
-	XP = InXP;
-	OwnedItems = InItems;
-	OnRep_Economy();
+	XP = Profile.XP;
+	OwnedItems = Profile.OwnedItems;
+	Stats = Profile.Stats;
+	OnRep_XP(XP);
+}
+
+FCVRProfile ACVRPlayerState::BuildProfile(int64 BankFromEconomy) const
+{
+	FCVRProfile P;
+	P.Bank = BankFromEconomy;
+	P.XP = XP;
+	P.OwnedItems = OwnedItems;
+	P.Stats = Stats;
+	return P;
 }
 
 void ACVRPlayerState::OnRep_Team() { OnTeamChanged.Broadcast(Team); }
 void ACVRPlayerState::OnRep_Economy() { OnEconomyChanged.Broadcast(); }
 void ACVRPlayerState::OnRep_Wanted() { OnWantedChanged.Broadcast(WantedLevel); }
+
+void ACVRPlayerState::OnRep_XP(int64 OldXP)
+{
+	const int32 OldLevel = CVR::LevelForXP(OldXP);
+	const int32 NewLevel = GetPlayerLevel();
+	if (NewLevel > OldLevel) OnLevelUp.Broadcast(NewLevel, int32(XP - OldXP));
+	OnEconomyChanged.Broadcast();
+}

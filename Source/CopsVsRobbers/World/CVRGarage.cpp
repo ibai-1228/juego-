@@ -54,9 +54,11 @@ void ACVRGarage::OnInteractCompleted(ACVRCharacter* By)
 		case ECVRItemCategory::Vehicle:
 			if (UClass* C = Item->ActorClass.LoadSynchronous()) { if (C->IsChildOf<ACVRVehicle>()) VehicleClass = C; }
 			break;
-		case ECVRItemCategory::VehicleSkin:   Look.PaintColor = Item->Color; Look.SkinId = Id; break;
-		case ECVRItemCategory::VehicleEngine: Look.EngineLevel = FMath::Max(Look.EngineLevel, Item->Value); break;
-		case ECVRItemCategory::VehicleArmor:  Look.ArmorLevel = FMath::Max(Look.ArmorLevel, Item->Value); break;
+		case ECVRItemCategory::VehiclePaint: Look.PaintColor = Item->Color; Look.SkinId = Id; break;
+		case ECVRItemCategory::VehicleUpgrade:
+			if (Item->UpgradeSlot == ECVRVehicleUpgradeSlot::Engine) Look.EngineLevel = FMath::Max(Look.EngineLevel, Item->Value);
+			if (Item->UpgradeSlot == ECVRVehicleUpgradeSlot::Armor)  Look.ArmorLevel = FMath::Max(Look.ArmorLevel, Item->Value);
+			break;
 		default: break;
 		}
 	}

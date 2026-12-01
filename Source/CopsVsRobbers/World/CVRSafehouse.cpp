@@ -2,7 +2,6 @@
 #include "Characters/CVRCharacter.h"
 #include "Core/CVRGameMode.h"
 #include "Core/CVRPlayerState.h"
-#include "Core/CVRPlayerController.h"
 #include "Components/BoxComponent.h"
 
 #define LOCTEXT_NAMESPACE "CVRSafehouse"
@@ -33,18 +32,7 @@ FText ACVRSafehouse::GetInteractPrompt(const ACVRCharacter* By) const
 
 void ACVRSafehouse::OnInteractCompleted(ACVRCharacter* By)
 {
-	ACVRPlayerState* PS = By->GetPlayerState<ACVRPlayerState>();
-	if (!PS || PS->GetWantedLevel() > 0) return;
-
-	const int32 Gross = PS->GetCarriedCash();
-	PS->TakeCarriedCash();
-	const int32 Net = FMath::RoundToInt(Gross * (1.f - LaunderingFee));
-	PS->AddBank(Net);
-	if (ACVRGameMode* GM = GetWorld()->GetAuthGameMode<ACVRGameMode>()) GM->OnCashDeposited(PS, Net);
-	if (auto* PC = Cast<ACVRPlayerController>(By->GetController()))
-	{
-		PC->Client_Notify(FText::Format(LOCTEXT("Done", "Blanqueados ${0}"), Net));
-	}
+	if (ACVRGameMode* GM = GetWorld()->GetAuthGameMode<ACVRGameMode>()) GM->LaunderLoot(By, LaunderingFee);
 }
 
 #undef LOCTEXT_NAMESPACE

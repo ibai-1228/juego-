@@ -530,25 +530,31 @@ float ACVRCharacter::TakeDamage(float Damage, const FDamageEvent& DamageEvent, A
 		}
 		else if (MyPS->GetTeam() == ECVRTeam::Robbers && AttackerPS->GetTeam() == ECVRTeam::Police && MyPS->GetWantedLevel() == 0)
 		{
-			AttackerPS->SpendBank(FMath::Min(200, AttackerPS->GetBank()));
-			if (auto* PC = Cast<ACVRPlayerController>(EventInstigator))
+			if (ACVRGameMode* GM = GetWorld()->GetAuthGameMode<ACVRGameMode>())
 			{
-				PC->Client_Notify(LOCTEXT("Innocent", "¡Sospechoso sin orden de búsqueda! Multa de $200."));
+				GM->OnPoliceShotInnocent(Cast<ACVRCharacter>(EventInstigator->GetPawn()));
 			}
 			return 0.f;
 		}
 	}
+
+	const bool bPoliceOnRobber = AttackerPS && MyPS && AttackerPS->GetTeam() == ECVRTeam::Police && MyPS->GetTeam() == ECVRTeam::Robbers;
+	ACVRGameMode* GM = GetWorld()->GetAuthGameMode<ACVRGameMode>();
+	ACVRCharacter* AttackerChar = EventInstigator ? Cast<ACVRCharacter>(EventInstigator->GetPawn()) : nullptr;
 
 	if (const ACVRWeapon* W = Cast<ACVRWeapon>(DamageCauser))
 	{
 		if (W->bStunWeapon)
 		{
 			Stun(W->StunDuration);
+			if (bPoliceOnRobber && GM) GM->OnPoliceHitRobber(AttackerChar, this, 0.f, true);
 			return 0.f;
 		}
 	}
 
-	return Health->ApplyDamage(Damage, EventInstigator);
+	const float Applied = Health->ApplyDamage(Damage, EventInstigator);
+	if (bPoliceOnRobber && GM && Applied > 0.f) GM->OnPoliceHitRobber(AttackerChar, this, Applied, false);
+	return Applied;
 }
 
 void ACVRCharacter::Stun(float Duration)
@@ -636,6 +642,7 @@ void ACVRCharacter::OnInteractCompleted(ACVRCharacter* By)
 	{
 		Health->Heal(Health->MaxHealth * 0.3f);
 		SetCharacterState(ECVRCharacterState::Normal);
+		if (ACVRGameMode* GM = GetWorld()->GetAuthGameMode<ACVRGameMode>()) GM->OnTeammateRevived(By, this);
 		return;
 	}
 	GetWorldTimerManager().ClearTimer(StunTimer);

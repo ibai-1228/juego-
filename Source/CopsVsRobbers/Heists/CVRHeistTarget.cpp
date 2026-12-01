@@ -203,6 +203,11 @@ void ACVRHeistTarget::BeginStage(int32 Index)
 
 void ACVRHeistTarget::CompleteCurrentStage()
 {
+	if (ACVRGameMode* GM = GetWorld()->GetAuthGameMode<ACVRGameMode>())
+	{
+		GM->OnHeistStageCompleted(GetRobbersInZone(), Def.Difficulty);
+	}
+
 	if (CurrentStage + 1 < Def.Stages.Num())
 	{
 		BeginStage(CurrentStage + 1);
@@ -218,9 +223,9 @@ void ACVRHeistTarget::FinishHeist()
 	if (RemainingCash > 0 && Present.Num() > 0)
 	{
 		const int32 Share = RemainingCash / Present.Num();
-		for (ACVRCharacter* R : Present)
+		if (ACVRGameMode* GM = GetWorld()->GetAuthGameMode<ACVRGameMode>())
 		{
-			if (ACVRPlayerState* PS = R->GetPlayerState<ACVRPlayerState>()) PS->AddCarriedCash(Share);
+			for (ACVRCharacter* R : Present) GM->GrantHeistLoot(R, Share);
 		}
 		RemainingCash = 0;
 	}
@@ -237,7 +242,6 @@ void ACVRHeistTarget::FinishHeist()
 			PC->Client_Notify(LOCTEXT("Escape", "¡Botín conseguido! Pierde a la policía y llévalo al piso franco."));
 		}
 	}
-	SetState(ECVRHeistState::Escaping);
 	Abort(); // pasa a enfriamiento
 }
 
@@ -317,9 +321,9 @@ void ACVRHeistTarget::ServerTick()
 			LootAccumulator -= Chunk;
 			RemainingCash -= Chunk;
 			const int32 Share = FMath::Max(1, Chunk / Robbers.Num());
-			for (ACVRCharacter* R : Robbers)
+			if (ACVRGameMode* GM = GetWorld()->GetAuthGameMode<ACVRGameMode>())
 			{
-				if (ACVRPlayerState* PS = R->GetPlayerState<ACVRPlayerState>()) PS->AddCarriedCash(Share);
+				for (ACVRCharacter* R : Robbers) GM->GrantHeistLoot(R, Share);
 			}
 		}
 		StageProgress = Def.CashPool > 0 ? 1.f - float(RemainingCash) / Def.CashPool : 1.f;

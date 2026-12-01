@@ -47,7 +47,7 @@ void ACVRSupplyStation::OnInteractCompleted(ACVRCharacter* By)
 			for (const FName& Id : PS->GetOwnedItems())
 			{
 				const FCVRShopItem* Item = GM->FindShopItem(Id);
-				if (Item && Item->Category == ECVRItemCategory::Armor) BestArmor = FMath::Max(BestArmor, Item->Value);
+				if (Item && Item->Category == ECVRItemCategory::Vest) BestArmor = FMath::Max(BestArmor, Item->Value);
 			}
 		}
 		if (BestArmor > 0) By->GetHealth()->SetArmor(BestArmor);

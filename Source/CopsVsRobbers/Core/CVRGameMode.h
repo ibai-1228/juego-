@@ -8,11 +8,13 @@
 class ACVRCharacter;
 class ACVRPlayerController;
 class ACVRPlayerState;
+class UCVREconomySubsystem;
 class UDataTable;
 
 /**
- * Reglas de la partida. Une todos los sistemas:
- * selección de bando ↔ spawn ↔ atracos ↔ alertas ↔ arrestos ↔ cárcel/hospital ↔ economía ↔ guardado.
+ * Reglas de la partida (solo servidor). Orquesta los servicios:
+ *   UCVREconomySubsystem (dinero)  ·  UCVRProfileSubsystem (guardado)  ·  ACVRGameState (alertas)
+ * y conecta: bando ↔ spawn ↔ atracos ↔ estrellas ↔ persecución ↔ arresto ↔ cárcel/hospital ↔ progresión.
  */
 UCLASS()
 class COPSVSROBBERS_API ACVRGameMode : public AGameModeBase
@@ -22,6 +24,7 @@ class COPSVSROBBERS_API ACVRGameMode : public AGameModeBase
 public:
 	ACVRGameMode();
 
+	virtual void BeginPlay() override;
 	virtual void PostLogin(APlayerController* NewPlayer) override;
 	virtual void Logout(AController* Exiting) override;
 	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
@@ -29,52 +32,61 @@ public:
 	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	// --- API para el resto de sistemas ---
+	// --- Entradas desde otros sistemas (todas en servidor) ---
 	void HandleTeamSelection(ACVRPlayerController* PC, ECVRTeam Team);
 	void HandlePurchase(ACVRPlayerController* PC, FName ItemId);
 
 	void RaisePoliceAlert(const FText& Description, const FVector& Location, int32 Severity, AActor* Source);
-	/** Disparos: los peatones cercanos huyen; si dispara un ladrón, gana estrella y hay aviso. */
 	void ReportGunfire(ACVRCharacter* Shooter, float Radius);
-	/** Peatones e IA de tráfico reaccionan (huir / frenar). */
 	void ReportDisturbance(const FVector& Location, float Radius, AActor* Source);
+
 	void OnRobberArrested(ACVRCharacter* Robber, ACVRCharacter* Officer);
 	void OnPlayerBledOut(ACVRCharacter* Victim);
-	void OnCashDeposited(ACVRPlayerState* PS, int32 Amount);
+	void OnTeammateRevived(ACVRCharacter* Reviver, ACVRCharacter* Revived);
+	/** Daño/táser de policía a ladrón: cuenta para asistencias. */
+	void OnPoliceHitRobber(ACVRCharacter* Officer, ACVRCharacter* Robber, float Damage, bool bTaser);
+	/** Policía dispara a alguien sin estrellas: multa. */
+	void OnPoliceShotInnocent(ACVRCharacter* Officer);
+
+	void GrantHeistLoot(ACVRCharacter* Robber, int64 Amount);
+	void OnHeistStageCompleted(const TArray<ACVRCharacter*>& Robbers, int32 Difficulty);
 	void OnHeistCompleted(const TArray<ACVRCharacter*>& Robbers, const FCVRHeistDefinition& Def);
+	/** Devuelve el neto blanqueado. */
+	int64 LaunderLoot(ACVRCharacter* Robber, float FeeFraction);
 
 	UFUNCTION(BlueprintPure, Category = "Rules")
 	static bool AreEnemies(const AController* A, const AController* B);
 
 	const FCVRShopItem* FindShopItem(FName ItemId) const;
-
-	void SavePlayer(ACVRPlayerState* PS) const;
+	void SaveProfile(ACVRPlayerState* PS) const;
 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Classes") TSubclassOf<ACVRCharacter> PoliceCharacterClass;
 	UPROPERTY(EditDefaultsOnly, Category = "Classes") TSubclassOf<ACVRCharacter> RobberCharacterClass;
-
 	UPROPERTY(EditDefaultsOnly, Category = "Data") TObjectPtr<UDataTable> ShopTable;
 
-	/** Diferencia máxima de jugadores entre equipos. */
-	UPROPERTY(EditDefaultsOnly, Category = "Rules") int32 MaxTeamImbalance = 2;
-	/** Segundos de cárcel por nivel de búsqueda (mín. 1). */
-	UPROPERTY(EditDefaultsOnly, Category = "Rules") float JailSecondsPerWantedLevel = 20.f;
-	/** % del dinero confiscado que cobra el agente como recompensa. */
-	UPROPERTY(EditDefaultsOnly, Category = "Rules") float ArrestBountyFraction = 0.5f;
-	UPROPERTY(EditDefaultsOnly, Category = "Rules") int32 ArrestBountyPerWantedLevel = 400;
-	UPROPERTY(EditDefaultsOnly, Category = "Rules") int32 HospitalFee = 250;
-	/** Segundos sin ser visto por la policía para bajar 1 estrella. */
-	UPROPERTY(EditDefaultsOnly, Category = "Rules") float WantedDecaySeconds = 45.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Rules|Teams") int32 MaxTeamImbalance = 2;
+	UPROPERTY(EditDefaultsOnly, Category = "Rules|Jail") float JailSecondsPerWantedLevel = 20.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Rules|Hospital") int64 HospitalFee = 250;
+	UPROPERTY(EditDefaultsOnly, Category = "Rules|Police") int64 InnocentShotFine = 200;
+	UPROPERTY(EditDefaultsOnly, Category = "Rules|Wanted") float WantedDecaySeconds = 45.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Rules|Wanted") float PoliceSightDistance = 6000.f;
+
+	// Recompensas de arresto (se copian a CVR::FArrestConfig; ver Rules/CVRArrestRules.h)
+	UPROPERTY(EditDefaultsOnly, Category = "Rules|Arrest") int64 BountyPerStar = 500;
+	UPROPERTY(EditDefaultsOnly, Category = "Rules|Arrest") int64 AssistBountyPerStar = 250;
+	UPROPERTY(EditDefaultsOnly, Category = "Rules|Arrest", meta = (ClampMin = "0", ClampMax = "1")) float AssistLootBonus = 0.1f;
+	UPROPERTY(EditDefaultsOnly, Category = "Rules|Arrest") float MinAssistScore = 10.f;
+
 	/** Minutos de juego por segundo real (2 = un día cada 12 min). */
 	UPROPERTY(EditDefaultsOnly, Category = "World") float GameMinutesPerSecond = 2.f;
 
 private:
-	/** Tag de PlayerStart donde debe aparecer el próximo spawn de cada controlador ("Jail", "Hospital"). */
-	TMap<TWeakObjectPtr<AController>, FName> PendingSpawnTag;
-
+	UCVREconomySubsystem* Economy() const;
+	void Notify(AController* C, const FText& Message) const;
 	void RespawnAfter(AController* C, float Delay, FName SpawnTag);
-	void LoadPlayer(ACVRPlayerState* PS) const;
-	void UpdateWantedDecay();
-	float WantedTimerAccum = 0.f;
+	void UpdatePursuits();
+
+	TMap<TWeakObjectPtr<AController>, FName> PendingSpawnTag;
+	float PursuitTimerAccum = 0.f;
 };

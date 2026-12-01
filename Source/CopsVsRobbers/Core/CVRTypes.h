@@ -4,6 +4,8 @@
 #include "Engine/DataTable.h"
 #include "CVRTypes.generated.h"
 
+class UTexture2D;
+
 UENUM(BlueprintType)
 enum class ECVRTeam : uint8
 {
@@ -28,7 +30,6 @@ enum class ECVRHeistState : uint8
 {
 	Available,
 	InProgress,
-	Escaping,   // botín recogido, los ladrones huyen
 	Cooldown
 };
 
@@ -132,24 +133,51 @@ struct FCVRPoliceAlert
 UENUM(BlueprintType)
 enum class ECVRItemCategory : uint8
 {
-	Weapon, Tool, Vehicle, VehicleSkin, VehicleEngine, VehicleArmor, Outfit, Armor
+	// Vehículos
+	Vehicle, VehicleUpgrade, VehiclePaint, VehicleWheels, VehicleCosmetic,
+	// Armas
+	Weapon, WeaponSkin, WeaponUpgrade,
+	// Equipamiento
+	Tool, Vest, Uniform, Mask, Accessory, Backpack,
+	// Personaje
+	Clothing, Appearance
 };
 
-/** Catálogo de tienda (DataTable). La personalización y el equipo se compran con dinero del banco. */
+/** Pieza mecánica a la que afecta una mejora de vehículo (afecta a la física, ver Fase 8). */
+UENUM(BlueprintType)
+enum class ECVRVehicleUpgradeSlot : uint8
+{
+	None, Engine, Acceleration, TopSpeed, Brakes, Tires, Suspension, Armor
+};
+
+/**
+ * Artículo del catálogo (DataTable DT_Shop). Todo lo que la tienda muestra sale de aquí:
+ * precio, descripción, estadísticas, requisitos y la malla para la vista previa 3D.
+ */
 USTRUCT(BlueprintType)
 struct FCVRShopItem : public FTableRowBase
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite) FText DisplayName;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite) ECVRItemCategory Category = ECVRItemCategory::Weapon;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText DisplayName;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (MultiLine = true)) FText Description;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) ECVRItemCategory Category = ECVRItemCategory::Weapon;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) ECVRVehicleUpgradeSlot UpgradeSlot = ECVRVehicleUpgradeSlot::None;
 	/** None = disponible para ambos equipos. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite) ECVRTeam Team = ECVRTeam::None;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Price = 0;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 RequiredLevel = 1;
-	/** Pintura (VehicleSkin) o nivel de mejora (VehicleEngine/VehicleArmor: 1-3) / chaleco (Armor: puntos). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor Color = FLinearColor::White;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Value = 0;
-	/** Armas: clase de ACVRWeapon. Vehículos: clase de ACVRVehicle. Ropa: malla. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite) TSoftClassPtr<AActor> ActorClass;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) ECVRTeam Team = ECVRTeam::None;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int64 Price = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 RequiredLevel = 1;
+	/** Artículo que hay que poseer antes (p. ej. Motor 2 → Motor 1). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName Prerequisite = NAME_None;
+	/** Estadísticas mostradas en la tienda y aplicadas en juego (p. ej. "Damage", "TopSpeedKmh", "ArmorPoints"). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TMap<FName, float> Stats;
+	/** Pinturas: color. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FLinearColor Color = FLinearColor::White;
+	/** Nivel de la mejora (1-3) o puntos de blindaje del chaleco. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 Value = 0;
+	/** Armas: ACVRWeapon. Vehículos: ACVRVehicle. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TSoftClassPtr<AActor> ActorClass;
+	/** Malla (estática o esquelética) para la vista previa 3D de la tienda. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TSoftObjectPtr<UObject> PreviewAsset;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TSoftObjectPtr<UTexture2D> Icon;
 };

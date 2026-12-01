@@ -1,0 +1,8 @@
+name: Pruebas del núcleo de reglas
+on: [push, pull_request]
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./Tests/run_tests.sh

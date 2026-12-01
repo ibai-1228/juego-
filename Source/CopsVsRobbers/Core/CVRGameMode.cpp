@@ -2,18 +2,22 @@
 #include "Core/CVRGameState.h"
 #include "Core/CVRPlayerState.h"
 #include "Core/CVRPlayerController.h"
-#include "Core/CVRSaveGame.h"
 #include "Characters/CVRCharacter.h"
-#include "World/CVRPedestrian.h"
+#include "Economy/CVREconomySubsystem.h"
+#include "Profile/CVRProfileSubsystem.h"
 #include "Vehicles/CVRVehicle.h"
+#include "World/CVRPedestrian.h"
+#include "Rules/CVRProgressionRules.h"
 #include "CopsVsRobbers.h"
 #include "Engine/DataTable.h"
+#include "Engine/GameInstance.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
-#include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 
 #define LOCTEXT_NAMESPACE "CVRGameMode"
+
+static FText Money(int64 V) { return FText::Format(LOCTEXT("Euro", "{0} €"), FText::AsNumber(V)); }
 
 ACVRGameMode::ACVRGameMode()
 {
@@ -24,43 +28,75 @@ ACVRGameMode::ACVRGameMode()
 	PoliceCharacterClass = ACVRCharacter::StaticClass();
 	RobberCharacterClass = ACVRCharacter::StaticClass();
 	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.TickInterval = 0.f;
 }
+
+void ACVRGameMode::BeginPlay()
+{
+	Super::BeginPlay();
+	if (UCVREconomySubsystem* E = Economy())
+	{
+		E->ArrestConfig.BountyPerStar = BountyPerStar;
+		E->ArrestConfig.AssistBountyPerStar = AssistBountyPerStar;
+		E->ArrestConfig.AssistLootBonus = AssistLootBonus;
+		E->ArrestConfig.MinAssistScore = MinAssistScore;
+	}
+}
+
+UCVREconomySubsystem* ACVRGameMode::Economy() const
+{
+	return GetWorld()->GetSubsystem<UCVREconomySubsystem>();
+}
+
+void ACVRGameMode::Notify(AController* C, const FText& Message) const
+{
+	if (ACVRPlayerController* PC = Cast<ACVRPlayerController>(C)) PC->Client_Notify(Message);
+}
+
+// ------------------------------------------------------------ conexión / desconexión
 
 void ACVRGameMode::PostLogin(APlayerController* NewPlayer)
 {
 	Super::PostLogin(NewPlayer);
-	if (ACVRPlayerState* PS = NewPlayer->GetPlayerState<ACVRPlayerState>())
-	{
-		LoadPlayer(PS);
-	}
+	ACVRPlayerState* PS = NewPlayer->GetPlayerState<ACVRPlayerState>();
+	UCVRProfileSubsystem* Profiles = GetGameInstance()->GetSubsystem<UCVRProfileSubsystem>();
+	if (!PS || !Profiles) return;
+
+	const FCVRProfile Profile = Profiles->LoadOrCreate(UCVRProfileSubsystem::KeyFor(PS));
+	PS->ApplyProfile(Profile);
+	Economy()->OpenAccount(PS, Profile.Bank);
 }
 
 void ACVRGameMode::Logout(AController* Exiting)
 {
 	if (ACVRPlayerState* PS = Exiting->GetPlayerState<ACVRPlayerState>())
 	{
-		// Desconectarse con estrellas = arresto automático (anti "combat logging").
-		if (PS->GetWantedLevel() > 0) { PS->TakeCarriedCash(); }
-		SavePlayer(PS);
+		// Desconectarse con estrellas = se pierde el botín (anti "combat logging").
+		if (PS->GetWantedLevel() > 0) Economy()->ForfeitCarried(PS);
+		SaveProfile(PS);
+		Economy()->CloseAccount(PS);
 	}
 	PendingSpawnTag.Remove(Exiting);
 	Super::Logout(Exiting);
 }
 
+void ACVRGameMode::SaveProfile(ACVRPlayerState* PS) const
+{
+	UCVRProfileSubsystem* Profiles = GetGameInstance()->GetSubsystem<UCVRProfileSubsystem>();
+	if (!PS || !Profiles) return;
+	Profiles->Save(UCVRProfileSubsystem::KeyFor(PS), PS->BuildProfile(PS->GetBank()));
+}
+
+// ------------------------------------------------------------ equipos y spawn
+
 void ACVRGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer)
 {
-	// No hacemos spawn hasta que el jugador elija bando.
 	const ACVRPlayerState* PS = NewPlayer->GetPlayerState<ACVRPlayerState>();
 	if (PS && PS->GetTeam() != ECVRTeam::None)
 	{
 		Super::HandleStartingNewPlayer_Implementation(NewPlayer);
 		return;
 	}
-	if (ACVRPlayerController* PC = Cast<ACVRPlayerController>(NewPlayer))
-	{
-		PC->Client_ShowTeamSelection();
-	}
+	if (ACVRPlayerController* PC = Cast<ACVRPlayerController>(NewPlayer)) PC->Client_ShowTeamSelection();
 }
 
 void ACVRGameMode::HandleTeamSelection(ACVRPlayerController* PC, ECVRTeam Team)
@@ -68,10 +104,9 @@ void ACVRGameMode::HandleTeamSelection(ACVRPlayerController* PC, ECVRTeam Team)
 	ACVRPlayerState* PS = PC ? PC->GetPlayerState<ACVRPlayerState>() : nullptr;
 	if (!PS || Team == ECVRTeam::None || PS->GetTeam() == Team) return;
 
-	// No se cambia de equipo con estrellas para evitar escapar del arresto.
-	if (PS->GetWantedLevel() > 0)
+	if (PS->GetWantedLevel() > 0 || PS->GetCarriedCash() > 0)
 	{
-		PC->Client_Notify(LOCTEXT("WantedNoSwitch", "No puedes cambiar de bando mientras te buscan."));
+		Notify(PC, LOCTEXT("WantedNoSwitch", "No puedes cambiar de bando con estrellas o con botín encima."));
 		return;
 	}
 
@@ -81,7 +116,7 @@ void ACVRGameMode::HandleTeamSelection(ACVRPlayerController* PC, ECVRTeam Team)
 	const int32 Theirs = GS->CountTeam(Other) - (PS->GetTeam() == Other ? 1 : 0);
 	if (Mine - Theirs > MaxTeamImbalance)
 	{
-		PC->Client_Notify(LOCTEXT("TeamFull", "Ese equipo está completo. Prueba con el otro."));
+		Notify(PC, LOCTEXT("TeamFull", "Ese equipo está completo. Prueba con el otro."));
 		PC->Client_ShowTeamSelection();
 		return;
 	}
@@ -92,7 +127,6 @@ void ACVRGameMode::HandleTeamSelection(ACVRPlayerController* PC, ECVRTeam Team)
 		PC->UnPossess();
 		Old->Destroy();
 	}
-	PC->SetShowMouseCursor(false);
 	RestartPlayer(PC);
 }
 
@@ -122,12 +156,24 @@ AActor* ACVRGameMode::ChoosePlayerStart_Implementation(AController* Player)
 	{
 		if (Tag.IsNone() || It->PlayerStartTag == Tag) Candidates.Add(*It);
 	}
-	if (Candidates.Num() > 0)
-	{
-		return Candidates[FMath::RandRange(0, Candidates.Num() - 1)];
-	}
+	if (Candidates.Num() > 0) return Candidates[FMath::RandRange(0, Candidates.Num() - 1)];
+	UE_LOG(LogCVR, Warning, TEXT("No hay PlayerStart con tag %s"), *Tag.ToString());
 	return Super::ChoosePlayerStart_Implementation(Player);
 }
+
+void ACVRGameMode::RespawnAfter(AController* C, float Delay, FName SpawnTag)
+{
+	if (!C) return;
+	PendingSpawnTag.Add(C, SpawnTag);
+	TWeakObjectPtr<AController> Weak(C);
+	FTimerHandle Handle;
+	GetWorldTimerManager().SetTimer(Handle, [this, Weak]()
+	{
+		if (Weak.IsValid() && !Weak->GetPawn()) RestartPlayer(Weak.Get());
+	}, FMath::Max(Delay, 0.1f), false);
+}
+
+// ------------------------------------------------------------ persecuciones y estrellas
 
 void ACVRGameMode::Tick(float DeltaSeconds)
 {
@@ -138,47 +184,68 @@ void ACVRGameMode::Tick(float DeltaSeconds)
 		GS->TimeOfDayMinutes = FMath::Fmod(GS->TimeOfDayMinutes + DeltaSeconds * GameMinutesPerSecond, 1440.f);
 	}
 
-	WantedTimerAccum += DeltaSeconds;
-	if (WantedTimerAccum >= 1.f)
+	PursuitTimerAccum += DeltaSeconds;
+	if (PursuitTimerAccum >= 1.f)
 	{
-		WantedTimerAccum = 0.f;
-		UpdateWantedDecay();
+		PursuitTimerAccum -= 1.f;
+		UpdatePursuits();
 	}
 }
 
-void ACVRGameMode::UpdateWantedDecay()
+void ACVRGameMode::UpdatePursuits()
 {
 	const float Now = GetWorld()->GetTimeSeconds();
-
 	TArray<ACVRCharacter*> Police, Robbers;
 	for (TActorIterator<ACVRCharacter> It(GetWorld()); It; ++It)
 	{
-		if (It->IsIncapacitated()) continue;
-		(It->GetTeam() == ECVRTeam::Police ? Police : Robbers).Add(*It);
+		if (!It->IsIncapacitated()) (It->GetTeam() == ECVRTeam::Police ? Police : Robbers).Add(*It);
 	}
 
+	TSet<ACVRCharacter*> CopsInPursuit;
 	for (ACVRCharacter* Robber : Robbers)
 	{
-		ACVRPlayerState* PS = Robber->GetPlayerState<ACVRPlayerState>();
-		if (!PS || PS->GetWantedLevel() == 0) continue;
+		ACVRPlayerState* RPS = Robber->GetPlayerState<ACVRPlayerState>();
+		if (!RPS || RPS->GetWantedLevel() == 0) continue;
 
 		for (ACVRCharacter* Cop : Police)
 		{
-			if (FVector::DistSquared(Cop->GetActorLocation(), Robber->GetActorLocation()) < FMath::Square(6000.f)
-				&& Cop->CanSeeActor(Robber))
-			{
-				PS->LastSeenByPoliceTime = Now;
-				break;
-			}
+			if (FVector::DistSquared(Cop->GetActorLocation(), Robber->GetActorLocation()) > FMath::Square(PoliceSightDistance)
+				|| !Cop->CanSeeActor(Robber)) continue;
+
+			RPS->LastSeenByPoliceTime = Now;
+			const bool bSiren = Cop->GetVehicle() && Cop->GetVehicle()->IsSirenOn();
+			Economy()->RecordAssist(RPS, Cop->GetPlayerState<ACVRPlayerState>(), ECVRAssistKind::PursuitSecond, 1.f, bSiren);
+			CopsInPursuit.Add(Cop);
 		}
 
-		if (Now - PS->LastSeenByPoliceTime > WantedDecaySeconds)
+		// Escapar: sin ser visto durante WantedDecaySeconds se pierde una estrella.
+		if (Now - RPS->LastSeenByPoliceTime > WantedDecaySeconds)
 		{
-			PS->AddWantedLevel(-1);
-			PS->LastSeenByPoliceTime = Now; // la siguiente estrella tarda otro ciclo completo
+			RPS->AddWantedLevel(-1);
+			RPS->LastSeenByPoliceTime = Now;
+			if (RPS->GetWantedLevel() == 0)
+			{
+				RPS->AwardXP(CVR::EXPEvent::EscapedPursuit, RPS->PeakWantedLevel);
+				++RPS->MutableStats().PursuitsEscaped;
+				RPS->PeakWantedLevel = 0;
+				Economy()->ClearAssists(RPS);
+				Notify(Robber->GetController(), LOCTEXT("Escaped", "¡Has despistado a la policía! Ya puedes blanquear el botín."));
+			}
 		}
 	}
+
+	// XP por minuto de persecución para los policías.
+	for (ACVRCharacter* Cop : CopsInPursuit)
+	{
+		ACVRPlayerState* CPS = Cop->GetPlayerState<ACVRPlayerState>();
+		if (!CPS) continue;
+		const int32 Before = FMath::FloorToInt(CPS->GetStats().PursuitSeconds / 60.f);
+		CPS->MutableStats().PursuitSeconds += 1.f;
+		if (FMath::FloorToInt(CPS->GetStats().PursuitSeconds / 60.f) > Before) CPS->AwardXP(CVR::EXPEvent::PursuitMinute, 1);
+	}
 }
+
+// ------------------------------------------------------------ alertas y ruido
 
 void ACVRGameMode::RaisePoliceAlert(const FText& Description, const FVector& Location, int32 Severity, AActor* Source)
 {
@@ -217,73 +284,102 @@ void ACVRGameMode::ReportDisturbance(const FVector& Location, float Radius, AAct
 	}
 }
 
+// ------------------------------------------------------------ arresto, hospital, reanimar
+
 void ACVRGameMode::OnRobberArrested(ACVRCharacter* Robber, ACVRCharacter* Officer)
 {
 	ACVRPlayerState* RobberPS = Robber ? Robber->GetPlayerState<ACVRPlayerState>() : nullptr;
 	ACVRPlayerState* CopPS = Officer ? Officer->GetPlayerState<ACVRPlayerState>() : nullptr;
-	if (!RobberPS) return;
+	if (!RobberPS || !CopPS) return;
 
-	const int32 Wanted = FMath::Max(1, RobberPS->GetWantedLevel());
-	const int32 Confiscated = RobberPS->TakeCarriedCash();
-	RobberPS->SetWantedLevel(0);
+	const int32 Stars = FMath::Max(1, RobberPS->GetWantedLevel());
+	// La clave identifica ESTE cuerpo: un mismo arresto nunca puede pagarse dos veces.
+	const FString Key = FString::Printf(TEXT("arrest:%d:%u"), RobberPS->GetPlayerId(), Robber->GetUniqueID());
+	const FCVRArrestResult Result = Economy()->ProcessArrest(RobberPS, CopPS, Stars, Key);
+	if (!Result.bProcessed) return;
 
-	if (CopPS)
+	for (const FCVRArrestPayoutInfo& P : Result.Payouts)
 	{
-		const int32 Bounty = FMath::RoundToInt(Confiscated * ArrestBountyFraction) + Wanted * ArrestBountyPerWantedLevel;
-		CopPS->AddBank(Bounty);
-		CopPS->AddXP(75 * Wanted);
-		CopPS->AddArrest();
-		if (ACVRPlayerController* PC = Cast<ACVRPlayerController>(Officer->GetController()))
-		{
-			PC->Client_Notify(FText::Format(LOCTEXT("ArrestReward", "Detención realizada: +${0}"), Bounty));
-		}
+		if (!P.Player) continue;
+		Notify(P.Player->GetOwningController(), P.bArrester
+			? FText::Format(LOCTEXT("ArrestReward", "Detención: botín recuperado {0} + recompensa {1}"), Money(P.Loot), Money(P.Bounty))
+			: FText::Format(LOCTEXT("AssistReward", "Asistencia en detención: +{0}"), Money(P.Bounty)));
+		SaveProfile(P.Player);
 	}
 	GetGameState<ACVRGameState>()->TotalArrests++;
 
+	RobberPS->SetWantedLevel(0);
+	RobberPS->PeakWantedLevel = 0;
+	++RobberPS->MutableStats().TimesArrested;
+	SaveProfile(RobberPS);
+
 	AController* RobberController = Robber->GetController();
-	if (ACVRPlayerController* PC = Cast<ACVRPlayerController>(RobberController))
-	{
-		PC->Client_Notify(FText::Format(LOCTEXT("Jailed", "Has sido arrestado. Cárcel: {0}s"),
-			FMath::RoundToInt(JailSecondsPerWantedLevel * Wanted)));
-	}
+	Notify(RobberController, FText::Format(LOCTEXT("Jailed", "Has sido arrestado y has perdido {0}. Cárcel: {1} s"),
+		Money(Result.LootConfiscated), FMath::RoundToInt(JailSecondsPerWantedLevel * Stars)));
 	Robber->DetachFromControllerPendingDestroy();
 	Robber->SetLifeSpan(5.f);
-	RespawnAfter(RobberController, JailSecondsPerWantedLevel * Wanted, "Jail");
+	RespawnAfter(RobberController, JailSecondsPerWantedLevel * Stars, "Jail");
 }
 
 void ACVRGameMode::OnPlayerBledOut(ACVRCharacter* Victim)
 {
-	ACVRPlayerState* PS = Victim->GetPlayerState<ACVRPlayerState>();
-	if (PS)
+	if (ACVRPlayerState* PS = Victim->GetPlayerState<ACVRPlayerState>())
 	{
-		PS->TakeCarriedCash(); // el botín se pierde
-		PS->SpendBank(FMath::Min(HospitalFee, PS->GetBank()));
+		Economy()->ForfeitCarried(PS);
+		Economy()->ChargeFine(PS, HospitalFee, CVR::ETxType::HospitalFee);
 		PS->SetWantedLevel(0);
+		PS->PeakWantedLevel = 0;
+		Economy()->ClearAssists(PS);
 	}
 	AController* C = Victim->GetController();
+	Notify(C, FText::Format(LOCTEXT("Hospital", "Te han llevado al hospital. Factura: {0}"), Money(HospitalFee)));
 	Victim->DetachFromControllerPendingDestroy();
 	Victim->SetLifeSpan(10.f);
 	RespawnAfter(C, 10.f, "Hospital");
 }
 
-void ACVRGameMode::RespawnAfter(AController* C, float Delay, FName SpawnTag)
+void ACVRGameMode::OnTeammateRevived(ACVRCharacter* Reviver, ACVRCharacter* Revived)
 {
-	if (!C) return;
-	PendingSpawnTag.Add(C, SpawnTag);
-	TWeakObjectPtr<AController> Weak(C);
-	FTimerHandle Handle;
-	GetWorldTimerManager().SetTimer(Handle, [this, Weak]()
+	if (ACVRPlayerState* PS = Reviver ? Reviver->GetPlayerState<ACVRPlayerState>() : nullptr)
 	{
-		if (Weak.IsValid() && !Weak->GetPawn()) RestartPlayer(Weak.Get());
-	}, FMath::Max(Delay, 0.1f), false);
+		PS->AwardXP(CVR::EXPEvent::ReviveTeammate, 1);
+		++PS->MutableStats().Revives;
+	}
 }
 
-void ACVRGameMode::OnCashDeposited(ACVRPlayerState* PS, int32 Amount)
+void ACVRGameMode::OnPoliceHitRobber(ACVRCharacter* Officer, ACVRCharacter* Robber, float Damage, bool bTaser)
 {
-	if (!PS || Amount <= 0) return;
-	PS->AddXP(Amount / 20);
-	GetGameState<ACVRGameState>()->TotalStolen += Amount;
-	SavePlayer(PS);
+	ACVRPlayerState* RPS = Robber ? Robber->GetPlayerState<ACVRPlayerState>() : nullptr;
+	ACVRPlayerState* CPS = Officer ? Officer->GetPlayerState<ACVRPlayerState>() : nullptr;
+	if (RPS && CPS) Economy()->RecordAssist(RPS, CPS, bTaser ? ECVRAssistKind::Taser : ECVRAssistKind::Damage, Damage);
+}
+
+void ACVRGameMode::OnPoliceShotInnocent(ACVRCharacter* Officer)
+{
+	ACVRPlayerState* PS = Officer ? Officer->GetPlayerState<ACVRPlayerState>() : nullptr;
+	if (!PS) return;
+	const int64 Charged = Economy()->ChargeFine(PS, InnocentShotFine, CVR::ETxType::Fine);
+	Notify(Officer->GetController(), FText::Format(LOCTEXT("Innocent", "¡Sospechoso sin orden de búsqueda! Multa de {0}."), Money(Charged)));
+}
+
+// ------------------------------------------------------------ atracos y blanqueo
+
+void ACVRGameMode::GrantHeistLoot(ACVRCharacter* Robber, int64 Amount)
+{
+	ACVRPlayerState* PS = Robber ? Robber->GetPlayerState<ACVRPlayerState>() : nullptr;
+	if (PS && Economy()->GrantLoot(PS, Amount))
+	{
+		PS->MutableStats().TotalStolen += Amount;
+		GetGameState<ACVRGameState>()->TotalStolen += Amount;
+	}
+}
+
+void ACVRGameMode::OnHeistStageCompleted(const TArray<ACVRCharacter*>& Robbers, int32 Difficulty)
+{
+	for (ACVRCharacter* R : Robbers)
+	{
+		if (ACVRPlayerState* PS = R ? R->GetPlayerState<ACVRPlayerState>() : nullptr) PS->AwardXP(CVR::EXPEvent::HeistStage, Difficulty);
+	}
 }
 
 void ACVRGameMode::OnHeistCompleted(const TArray<ACVRCharacter*>& Robbers, const FCVRHeistDefinition& Def)
@@ -292,10 +388,28 @@ void ACVRGameMode::OnHeistCompleted(const TArray<ACVRCharacter*>& Robbers, const
 	{
 		if (ACVRPlayerState* PS = R ? R->GetPlayerState<ACVRPlayerState>() : nullptr)
 		{
-			PS->AddXP(Def.XPReward);
+			PS->AwardXP(CVR::EXPEvent::HeistCompleted, Def.XPReward);
+			++PS->MutableStats().HeistsCompleted;
 		}
 	}
 }
+
+int64 ACVRGameMode::LaunderLoot(ACVRCharacter* Robber, float FeeFraction)
+{
+	ACVRPlayerState* PS = Robber ? Robber->GetPlayerState<ACVRPlayerState>() : nullptr;
+	if (!PS || PS->GetWantedLevel() > 0) return 0;
+	const int64 Net = Economy()->Launder(PS, FeeFraction);
+	if (Net > 0)
+	{
+		PS->AwardXP(CVR::EXPEvent::LootLaundered, Net);
+		PS->MutableStats().TotalLaundered += Net;
+		SaveProfile(PS);
+		Notify(Robber->GetController(), FText::Format(LOCTEXT("Laundered", "Blanqueados {0}"), Money(Net)));
+	}
+	return Net;
+}
+
+// ------------------------------------------------------------ tienda
 
 bool ACVRGameMode::AreEnemies(const AController* A, const AController* B)
 {
@@ -307,62 +421,52 @@ bool ACVRGameMode::AreEnemies(const AController* A, const AController* B)
 
 const FCVRShopItem* ACVRGameMode::FindShopItem(FName ItemId) const
 {
-	return ShopTable ? ShopTable->FindRow<FCVRShopItem>(ItemId, TEXT("Shop")) : nullptr;
+	return ShopTable ? ShopTable->FindRow<FCVRShopItem>(ItemId, TEXT("Shop"), false) : nullptr;
+}
+
+static CVR::ETeamReq ToReq(ECVRTeam T)
+{
+	return T == ECVRTeam::Police ? CVR::ETeamReq::Police : T == ECVRTeam::Robbers ? CVR::ETeamReq::Robbers : CVR::ETeamReq::Any;
 }
 
 void ACVRGameMode::HandlePurchase(ACVRPlayerController* PC, FName ItemId)
 {
 	ACVRPlayerState* PS = PC ? PC->GetPlayerState<ACVRPlayerState>() : nullptr;
 	const FCVRShopItem* Item = FindShopItem(ItemId);
-	if (!PS || !Item || PS->OwnsItem(ItemId)) return;
+	if (!PS || !Item) return;
 
-	if (Item->Team != ECVRTeam::None && Item->Team != PS->GetTeam())
+	CVR::FItemRequirements Req;
+	Req.Price = Item->Price;
+	Req.RequiredLevel = Item->RequiredLevel;
+	Req.Team = ToReq(Item->Team);
+	Req.bHasPrerequisite = !Item->Prerequisite.IsNone();
+	Req.bOwnsPrerequisite = Req.bHasPrerequisite && PS->OwnsItem(Item->Prerequisite);
+
+	CVR::FBuyerContext Buyer;
+	Buyer.Level = PS->GetPlayerLevel();
+	Buyer.Team = ToReq(PS->GetTeam());
+	Buyer.Bank = PS->GetBank();
+	Buyer.bAlreadyOwned = PS->OwnsItem(ItemId);
+
+	switch (CVR::CheckPurchase(Req, Buyer))
 	{
-		PC->Client_Notify(LOCTEXT("WrongTeam", "Este objeto no está disponible para tu bando."));
-		return;
+	case CVR::EPurchaseResult::AlreadyOwned:        Notify(PC, LOCTEXT("Owned", "Ya tienes este artículo.")); return;
+	case CVR::EPurchaseResult::WrongTeam:           Notify(PC, LOCTEXT("WrongTeam", "Este artículo no está disponible para tu bando.")); return;
+	case CVR::EPurchaseResult::LevelTooLow:         Notify(PC, FText::Format(LOCTEXT("LevelReq", "Requiere nivel {0}."), Item->RequiredLevel)); return;
+	case CVR::EPurchaseResult::MissingPrerequisite: Notify(PC, LOCTEXT("Prereq", "Antes debes comprar la mejora anterior.")); return;
+	case CVR::EPurchaseResult::NotEnoughMoney:      Notify(PC, LOCTEXT("NoMoney", "No tienes suficiente dinero.")); return;
+	case CVR::EPurchaseResult::Ok: break;
 	}
-	if (PS->GetPlayerLevel() < Item->RequiredLevel)
+
+	// El cobro lo valida de nuevo el libro de cuentas (fuente de verdad).
+	if (!Economy()->Purchase(PS, Item->Price, ItemId))
 	{
-		PC->Client_Notify(FText::Format(LOCTEXT("LevelReq", "Requiere nivel {0}."), Item->RequiredLevel));
-		return;
-	}
-	if (!PS->SpendBank(Item->Price))
-	{
-		PC->Client_Notify(LOCTEXT("NoMoney", "No tienes suficiente dinero."));
+		Notify(PC, LOCTEXT("NoMoney", "No tienes suficiente dinero."));
 		return;
 	}
 	PS->GrantItem(ItemId);
-	SavePlayer(PS);
-	PC->Client_Notify(FText::Format(LOCTEXT("Bought", "Comprado: {0}"), Item->DisplayName));
-}
-
-static FString PlayerKey(const APlayerState* PS)
-{
-	const FUniqueNetIdRepl& Id = PS->GetUniqueId();
-	return Id.IsValid() ? Id.ToString() : PS->GetPlayerName();
-}
-
-void ACVRGameMode::SavePlayer(ACVRPlayerState* PS) const
-{
-	if (!PS) return;
-	UCVRSaveGame* Save = Cast<UCVRSaveGame>(UGameplayStatics::CreateSaveGameObject(UCVRSaveGame::StaticClass()));
-	Save->Bank = PS->GetBank();
-	Save->XP = PS->GetXP();
-	Save->OwnedItems = PS->GetOwnedItems();
-	UGameplayStatics::AsyncSaveGameToSlot(Save, UCVRSaveGame::SlotFor(PlayerKey(PS)), 0);
-}
-
-void ACVRGameMode::LoadPlayer(ACVRPlayerState* PS) const
-{
-	const FString Slot = UCVRSaveGame::SlotFor(PlayerKey(PS));
-	if (UCVRSaveGame* Save = Cast<UCVRSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0)))
-	{
-		PS->LoadFromSave(Save->Bank, Save->XP, Save->OwnedItems);
-	}
-	else
-	{
-		PS->LoadFromSave(1000, 0, {}); // dinero inicial
-	}
+	SaveProfile(PS);
+	Notify(PC, FText::Format(LOCTEXT("Bought", "Comprado: {0}"), Item->DisplayName));
 }
 
 #undef LOCTEXT_NAMESPACE

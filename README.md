@@ -4,8 +4,19 @@ Base de código de un juego multijugador en tercera persona de policías contra 
 Este repositorio contiene **la lógica de juego en C++ con sistemas conectados entre sí**. El arte (ciudad,
 personajes, animaciones, vehículos, efectos) y la interfaz se crean en el editor sobre estas clases.
 
-> **Estado:** el código está escrito para UE 5.5 pero **todavía no se ha compilado** (se generó en un
-> entorno sin Unreal Engine). El primer paso es abrir el proyecto, compilar y corregir lo que señale el compilador.
+> **Estado:** el núcleo de reglas (economía, arrestos, asistencias, progresión, compras) está
+> **compilado y probado** (`Tests/run_tests.sh`, 17 pruebas). El código que depende de Unreal está escrito
+> para UE 5.5 pero **todavía no se ha compilado en el motor**: el primer paso es abrir el proyecto,
+> compilar y corregir lo que señale el compilador. Arquitectura completa y estado por fase en
+> [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Pruebas
+
+```bash
+./Tests/run_tests.sh
+```
+
+No necesitan Unreal; se ejecutan también en GitHub Actions (`.github/workflows/rules-tests.yml`).
 
 ## Bucle de juego
 
@@ -26,7 +37,9 @@ Elegir bando ─┬─ LADRÓN ─ atraco (fases) ─ alarma ─ ★ nivel de b�
 | Sistema | Clases | Qué hace |
 |---|---|---|
 | Reglas / partida | `ACVRGameMode` | Selección y equilibrado de bandos, spawn por equipo (tags `Police`, `Robbers`, `Jail`, `Hospital`), arrestos, cárcel, hospital, bajada de estrellas si la policía no te ve, ciclo día/noche, tienda, guardado |
-| Economía y progresión | `ACVRPlayerState`, `UCVRSaveGame` | Dinero encima (se pierde) frente a dinero del banco (permanente), XP/nivel, estrellas, objetos comprados, guardado por jugador |
+| Economía | `Rules/CVREconomyLedger`, `UCVREconomySubsystem` | Libro de cuentas del servidor: botín encima / banco, blanqueo, confiscación (mover, nunca copiar), multas, compras, claves anti-duplicación, historial |
+| Arrestos | `Rules/CVRArrestRules` | El arrestador recibe el 100 % del botín + recompensa por estrella; los asistentes reparten un fondo adicional según su contribución (táser, daño, persecución con sirena) |
+| Progresión y perfil | `Rules/CVRProgressionRules`, `ACVRPlayerState`, `UCVRProfileSubsystem` | XP por actividad de cada bando, niveles 1-100, requisitos de compra, estadísticas, guardado con almacén intercambiable |
 | Alertas policiales | `ACVRGameState` | Avisos (atracos, disparos, coches robados) enviados solo a los policías |
 | Personaje | `ACVRCharacter` | Cámara al hombro, apuntado con zoom, sprint, desenfundar y enfundar, inventario de armas, interacción mantenida (servidor), estados *Normal/Aturdido/Caído/Esposado*, desangrado, reanimar, arrestar, sin fuego amigo |
 | Armas | `ACVRWeapon` | Disparo predicho en el cliente y validado en el servidor, semilla compartida para la dispersión, retroceso, cargador y reserva, recarga, caída del daño con la distancia, disparo a la cabeza, perdigones, táser, montajes de animación, efectos Niagara, ruido que asusta a los peatones |
@@ -65,7 +78,7 @@ Elegir bando ─┬─ LADRÓN ─ atraco (fases) ─ alarma ─ ★ nivel de b�
    * `BP_Police` y `BP_Robber` (de `CVRCharacter`): malla, AnimBP, sockets `hand_r_weapon` y `holster`, `DefaultWeapons` (policía: táser + pistola y `StartingArmor = 50`; ladrón: pistola y `DefaultTools = [Lockpick]`).
    * `BP_Weapon_*` (de `CVRWeapon`): malla con socket `Muzzle`, estadísticas, montajes y efectos.
    * `BP_Car_*` (de `CVRVehicle`): Chaos Vehicle con sockets de asiento `seat_driver`, `seat_fp`, `seat_rl` y `seat_rr`, y un material con el parámetro `BodyColor`.
-   * `BP_GameMode` (de `CVRGameMode`): asignar las clases de personaje y `ShopTable`.
+   * `BP_GameMode` (de `CVRGameMode`): asignar las clases de personaje y `ShopTable`. Las recompensas de arresto se ajustan en *Rules / Arrest*.
    * `BP_PlayerController`: implementar `ShowTeamSelectionUI`, `OnPoliceAlert`, `OnNotify` y `ShowShopUI` con widgets UMG.
 5. **Mapa:** `PlayerStart` con tag `Police`, `Robbers`, `Jail` y `Hospital`; colocar `CVRHeistTarget` (fila de la DataTable y puntos de cada fase), `CVRSafehouse`, `CVRSupplyStation` y `CVRGarage`, carriles `CVRTrafficLane` conectados, un `CVRPopulationManager` y un `NavMeshBoundsVolume`.
 6. Iniciar el juego en el editor con 2–4 jugadores en modo *Listen Server*.
