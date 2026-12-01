@@ -1,4 +1,4 @@
-#include "Core/CVRGameState.h"
+﻿#include "Core/CVRGameState.h"
 #include "Core/CVRPlayerState.h"
 #include "Core/CVRPlayerController.h"
 #include "Net/UnrealNetwork.h"
@@ -9,6 +9,7 @@ void ACVRGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	DOREPLIFETIME(ACVRGameState, TotalStolen);
 	DOREPLIFETIME(ACVRGameState, TotalArrests);
 	DOREPLIFETIME(ACVRGameState, TimeOfDayMinutes);
+	DOREPLIFETIME(ACVRGameState, bIsMenuWorld);
 }
 
 void ACVRGameState::PushAlert(const FCVRPoliceAlert& Alert)

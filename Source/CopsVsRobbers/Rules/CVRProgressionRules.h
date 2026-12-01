@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 // Experiencia, niveles y requisitos de compra (C++ puro, probado en /Tests).
 
 #include <cstdint>

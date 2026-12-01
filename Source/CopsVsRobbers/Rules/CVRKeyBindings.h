@@ -1,11 +1,11 @@
-#pragma once
+﻿#pragma once
 // Tabla de controles reasignables (C++ puro, probado en /Tests).
 // Los nombres de tecla son los de FKey en Unreal ("W", "LeftShift", "SpaceBar", "LeftMouseButton"...).
 // Reglas:
 //  * Dentro de un mismo contexto (a pie / vehículo) una tecla solo hace una cosa.
 //    Si se asigna una tecla ya usada, las dos acciones se INTERCAMBIAN (nunca quedan duplicadas).
 //  * La misma tecla puede usarse en contextos distintos (E = interactuar a pie y salir del coche).
-//  * Teclas reservadas (Escape = menú de pausa) no se pueden asignar.
+//  * Teclas reservadas (Escape y P = menú de pausa) no se pueden asignar.
 
 #include <cstdint>
 #include <string>

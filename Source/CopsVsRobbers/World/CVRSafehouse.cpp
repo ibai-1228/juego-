@@ -1,4 +1,4 @@
-#include "World/CVRSafehouse.h"
+﻿#include "World/CVRSafehouse.h"
 #include "Characters/CVRCharacter.h"
 #include "Core/CVRGameMode.h"
 #include "Core/CVRPlayerState.h"

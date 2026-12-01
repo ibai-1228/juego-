@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
@@ -25,6 +25,7 @@ public:
 	ACVRGameMode();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void PostLogin(APlayerController* NewPlayer) override;
 	virtual void Logout(AController* Exiting) override;
 	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
@@ -34,12 +35,15 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	// --- Entradas desde otros sistemas (todas en servidor) ---
-	void HandleTeamSelection(ACVRPlayerController* PC, ECVRTeam Team);
+	virtual void HandleTeamSelection(ACVRPlayerController* PC, ECVRTeam Team);
 	void HandlePurchase(ACVRPlayerController* PC, FName ItemId);
 	void HandleVehicleUpgrade(ACVRPlayerController* PC, FName VehicleId, ECVRVehicleUpgradeSlot Slot);
 	/** Pintura / llantas / accesorio (los accesorios se ponen y quitan con la misma llamada). */
 	void HandleEquipVehicleItem(ACVRPlayerController* PC, FName VehicleId, FName ItemId);
 	void HandleSelectVehicle(ACVRPlayerController* PC, FName VehicleId);
+	/** Ropa / uniforme / máscara / accesorio / mochila: uno por categoría; repetir lo quita. */
+	void HandleEquipCharacterItem(ACVRPlayerController* PC, FName ItemId);
+	static bool IsCharacterCategory(ECVRItemCategory C);
 
 	void RaisePoliceAlert(const FText& Description, const FVector& Location, int32 Severity, AActor* Source);
 	void ReportGunfire(ACVRCharacter* Shooter, float Radius);
@@ -102,4 +106,6 @@ private:
 	TMap<TWeakObjectPtr<AController>, FName> PendingSpawnTag;
 	TMap<TWeakObjectPtr<AController>, ECVRTeam> RequestedTeam;
 	float PursuitTimerAccum = 0.f;
+	float AutosaveAccum = 0.f;
+	void SaveAllProfiles() const;
 };

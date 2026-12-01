@@ -1,4 +1,4 @@
-#include "Catalog/CVRCatalogSubsystem.h"
+﻿#include "Catalog/CVRCatalogSubsystem.h"
 #include "CopsVsRobbers.h"
 #include "Engine/DataTable.h"
 #include "Engine/GameInstance.h"

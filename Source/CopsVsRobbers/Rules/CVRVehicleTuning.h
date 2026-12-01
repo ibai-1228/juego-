@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 // Ajuste de vehículos (C++ puro, probado en /Tests).
 // Traduce las 7 mejoras compradas a valores físicos concretos que se aplican a Chaos Vehicles,
 // calcula las estadísticas 0-100 que enseña la tienda y el precio/requisito de cada mejora.

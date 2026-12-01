@@ -31,6 +31,8 @@ CopsVsRobbers/
 │  └─ CopsVsRobbers/
 │     ├─ Rules/        C++ puro, probado: libro de cuentas, arrestos/asistencias, XP, compras
 │     ├─ Input/        UCVRInputSubsystem (controles en tiempo de ejecución, reasignables)
+│     ├─ UI/           Interfaz en C++: kit de controles, pantallas, HUD, hackeo, vista previa 3D
+│     ├─ Online/       UCVRSessionSubsystem (un jugador / crear partida / unirse por IP)
 │     ├─ Catalog/      UCVRCatalogSubsystem (DT_Shop accesible desde servidor y clientes)
 │     ├─ Economy/      UCVREconomySubsystem (envuelve Rules; único que mueve dinero)
 │     ├─ Profile/      UCVRProfileSubsystem + ICVRProfileStore (SaveGame hoy, backend online mañana)
@@ -42,7 +44,7 @@ CopsVsRobbers/
 │     ├─ World/        Piso franco, armería/tienda, garaje, peatones, gestor de población
 │     └─ Interaction/  ICVRInteractable
 ├─ Scripts/            setup_sandbox.py (DataTables, mapa de pruebas y vehículos desde el editor)
-├─ docs/               ANIMATION.md, VEHICLES.md, TESTING_FASE2.md, TESTING_FASE3.md
+├─ docs/               ANIMATION.md, VEHICLES.md, UI.md, TESTING_FASE2.md, TESTING_FASE3.md, TESTING_FASE9.md
 └─ Tests/              RulesTests.cpp, run_tests.sh, vehicle_balance.sh (sin Unreal)
 ```
 
@@ -133,7 +135,7 @@ Leyenda: ✅ hecho y probado · 🟡 código escrito, **sin compilar en Unreal**
 | 6 · Policía y arrestos | Táser, esposar, recompensas, asistencias, alertas | ✅ reglas · 🟡 integración |
 | 7 · Economía | Libro de cuentas, blanqueo, multas, idempotencia | ✅ reglas · 🟡 integración |
 | 8 · Tienda y garaje | Catálogo con descripción/estadísticas/requisitos, compra validada, mejoras y estética por vehículo con precio calculado, selección de vehículo | 🟡 lógica de servidor · ⬜ ropa/uniformes/máscaras, mejoras de armas, interfaz (Fase 9) |
-| 9 · Interfaz | Menús, HUD, tienda 3D | ⬜ (hay eventos C++ preparados) |
+| 9 · Interfaz | Menú principal (mapa propio), pausa, selección de bando, HUD, tienda y personalización con vista previa 3D, garaje, estadísticas, ajustes (controles reasignables, gráficos, ultrawide), minijuego de hackeo; todo en C++ | 🟡 C++ · ⬜ pulido visual (iconos, fuentes, animaciones de UI), audio de UI |
 | 10 · IA | Peatones, tráfico por carriles | 🟡 básico · ⬜ semáforos, ceder a emergencias, policía NPC |
 | 11 · Multijugador | Arquitectura con servidor autoritativo desde el inicio | 🟡 · ⬜ sesiones Steam, servidor dedicado probado |
 | 12 · Optimización / Steam | Ajustes gráficos, ultrawide, escalabilidad, empaquetado | ⬜ |
@@ -150,8 +152,7 @@ Leyenda: ✅ hecho y probado · 🟡 código escrito, **sin compilar en Unreal**
 
 **Fase 5**: un `CVRHeistTarget` por establecimiento con su fila de `DT_Heists` y `StageLocations`.
 
-**Fase 9**: `WBP_MainMenu`, `WBP_TeamSelect`, `WBP_Shop` (+ escena de vista previa con `SceneCapture2D`),
-`WBP_Garage`, `WBP_Stats`, `WBP_Settings`, `WBP_HUD`.
+**Fase 9**: nada obligatorio (la interfaz es C++). `setup_sandbox.py` crea `L_MainMenu`. Para la ropa del catálogo hacen falta sus mallas (`/Game/Characters/Outfits/`), ver `docs/UI.md`.
 
 ## 7. Decisiones pendientes del propietario del proyecto
 

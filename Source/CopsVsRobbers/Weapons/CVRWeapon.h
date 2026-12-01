@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -38,6 +38,7 @@ public:
 	UFUNCTION(BlueprintPure) int32 GetAmmoInMag() const { return AmmoInMag; }
 	UFUNCTION(BlueprintPure) int32 GetReserveAmmo() const { return ReserveAmmo; }
 	UFUNCTION(BlueprintPure) bool IsReloading() const { return bReloading; }
+	USkeletalMeshComponent* GetWeaponMesh() const { return Mesh; }
 
 	// --- Datos de diseño ---
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon") FText DisplayName;

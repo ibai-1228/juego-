@@ -1,4 +1,4 @@
-#include "Profile/CVRProfileSubsystem.h"
+﻿#include "Profile/CVRProfileSubsystem.h"
 #include "Profile/CVRProfileSaveGame.h"
 #include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
@@ -30,7 +30,8 @@ namespace
 		{
 			UCVRProfileSaveGame* S = Cast<UCVRProfileSaveGame>(UGameplayStatics::CreateSaveGameObject(UCVRProfileSaveGame::StaticClass()));
 			S->Profile = Profile;
-			UGameplayStatics::AsyncSaveGameToSlot(S, Slot(Key), 0);
+			// Síncrono: el perfil debe estar en disco antes de un cambio de mapa (el menú lo vuelve a leer).
+			UGameplayStatics::SaveGameToSlot(S, Slot(Key), 0);
 		}
 	};
 }

@@ -1,4 +1,4 @@
-#include "World/CVRPopulationManager.h"
+﻿#include "World/CVRPopulationManager.h"
 #include "World/CVRPedestrian.h"
 #include "Vehicles/CVRVehicle.h"
 #include "Vehicles/CVRTrafficLane.h"

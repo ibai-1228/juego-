@@ -3,7 +3,8 @@ Prepara el proyecto dentro del editor de Unreal (UE 5.5):
   1. Crea /Game/Data/DT_Heists y /Game/Data/DT_Shop a partir de Content/Data/*.json
   2. Crea el mapa de pruebas /Game/Maps/L_Sandbox con iluminación Lumen, PlayerStarts por equipo,
      una tienda atracable y un piso franco.
-  3. (Fase 3) Si está el pack "Vehicle" de Epic, crea los 9 BP_Veh_* (hijos de CVRVehicle) a partir de
+  3. Crea el mapa del menú principal /Game/Maps/L_MainMenu (modo de juego CVRMenuGameMode).
+  4. (Fase 3) Si está el pack "Vehicle" de Epic, crea los 9 BP_Veh_* (hijos de CVRVehicle) a partir de
      SportsCar_Pawn / OffroadCar_Pawn y añade al mapa dos garajes y coches aparcados.
 
 Uso: Editor → Tools → Execute Python Script… → Scripts/setup_sandbox.py
@@ -184,11 +185,35 @@ def add_vehicle_actors(classes):
     levels.save_current_level()
 
 
+# ------------------------------------------------------------------ Menú principal
+
+MENU_PATH = "/Game/Maps/L_MainMenu"
+
+
+def build_main_menu():
+    if eal.does_asset_exist(MENU_PATH):
+        return
+    levels.new_level(MENU_PATH)
+    sun = spawn(unreal.DirectionalLight, (0, 0, 2000), label="Sun")
+    sun.set_actor_rotation(unreal.Rotator(roll=0.0, pitch=-25.0, yaw=60.0), False)
+    sun.light_component.set_editor_property("atmosphere_sun_light", True)
+    spawn(unreal.SkyAtmosphere, (0, 0, 0), label="SkyAtmosphere")
+    sky = spawn(unreal.SkyLight, (0, 0, 500), label="SkyLight")
+    sky.light_component.set_editor_property("real_time_capture", True)
+    spawn(unreal.VolumetricCloud, (0, 0, 0), label="Clouds")
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    world.get_world_settings().set_editor_property("default_game_mode", unreal.load_class(None, "/Script/CopsVsRobbers.CVRMenuGameMode"))
+    levels.save_current_level()
+    log("Mapa de menú creado: " + MENU_PATH)
+
+
 def main():
     heists = make_datatable("DT_Heists", "/Script/CopsVsRobbers.CVRHeistDefinition", "DT_Heists.json")
     make_datatable("DT_Shop", "/Script/CopsVsRobbers.CVRShopItem", "DT_Shop.json")
     build_map(heists)
     add_vehicle_actors(make_vehicle_blueprints())
+    build_main_menu()
+    levels.load_level(MAP_PATH)
     if not eal.does_asset_exist("/Game/Characters/Mannequins/Meshes/SKM_Manny"):
         unreal.log_warning("[CVR setup] Falta el maniquí: Content Browser → Add → Add Feature or Content Pack → "
                            "Third Person. Sin él el personaje no tendrá malla.")

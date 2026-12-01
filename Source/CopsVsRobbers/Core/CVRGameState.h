@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameStateBase.h"
@@ -26,6 +26,9 @@ public:
 
 	/** Minutos de juego del ciclo día/noche (0..1440). Lo consume BP_Sky para sol/luna/clima. */
 	UPROPERTY(Replicated, BlueprintReadOnly) float TimeOfDayMinutes = 9.f * 60.f;
+
+	/** Mapa de menú principal (sin personajes). */
+	UPROPERTY(Replicated, BlueprintReadOnly) bool bIsMenuWorld = false;
 
 protected:
 	/** Solo se replica a los policías (ver IsNetRelevantFor en el GameMode no aplica a GameState,

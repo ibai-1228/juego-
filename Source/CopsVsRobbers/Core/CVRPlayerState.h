@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerState.h"
@@ -45,6 +45,7 @@ struct FCVRProfile
 	UPROPERTY(SaveGame) TArray<FCVRVehicleConfig> Garage;
 	UPROPERTY(SaveGame) FName SelectedPoliceVehicle = NAME_None;
 	UPROPERTY(SaveGame) FName SelectedRobberVehicle = NAME_None;
+	UPROPERTY(SaveGame) TArray<FName> EquippedOutfit;
 };
 
 /**
@@ -78,6 +79,8 @@ public:
 	UFUNCTION(BlueprintPure) const TArray<FCVRVehicleConfig>& GetGarage() const { return Garage; }
 	UFUNCTION(BlueprintPure) bool GetVehicleConfig(FName VehicleId, FCVRVehicleConfig& Out) const;
 	/** Vehículo elegido para el bando actual (None = el gratuito por defecto). */
+	UFUNCTION(BlueprintPure) const TArray<FName>& GetEquippedOutfit() const { return EquippedOutfit; }
+	UFUNCTION(BlueprintPure) bool IsOutfitEquipped(FName ItemId) const { return EquippedOutfit.Contains(ItemId); }
 	UFUNCTION(BlueprintPure) FName GetSelectedVehicle() const { return Team == ECVRTeam::Police ? SelectedPoliceVehicle : SelectedRobberVehicle; }
 
 	// --- Solo servidor ---
@@ -89,6 +92,7 @@ public:
 	/** Crea la entrada del garaje si no existe y la devuelve. */
 	FCVRVehicleConfig& MutableVehicleConfig(FName VehicleId);
 	void SetSelectedVehicle(FName VehicleId);
+	void SetEquippedOutfit(const TArray<FName>& Items);
 	FCVRPlayerStats& MutableStats() { return Stats; }
 
 	void ApplyProfile(const FCVRProfile& Profile);
@@ -115,10 +119,13 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_XP) int64 XP = 0;
 	UPROPERTY(ReplicatedUsing = OnRep_Wanted) int32 WantedLevel = 0;
 	UPROPERTY(Replicated) FCVRPlayerStats Stats;
-	UPROPERTY(Replicated) TArray<FName> OwnedItems;
-	UPROPERTY(Replicated) TArray<FCVRVehicleConfig> Garage;
-	UPROPERTY(Replicated) FName SelectedPoliceVehicle = NAME_None;
-	UPROPERTY(Replicated) FName SelectedRobberVehicle = NAME_None;
+	UPROPERTY(ReplicatedUsing = OnRep_Economy) TArray<FName> OwnedItems;
+	UPROPERTY(ReplicatedUsing = OnRep_Economy) TArray<FCVRVehicleConfig> Garage;
+	/** Visible para todos: los demás jugadores ven tu ropa. */
+	UPROPERTY(ReplicatedUsing = OnRep_Outfit) TArray<FName> EquippedOutfit;
+	UFUNCTION() void OnRep_Outfit();
+	UPROPERTY(ReplicatedUsing = OnRep_Economy) FName SelectedPoliceVehicle = NAME_None;
+	UPROPERTY(ReplicatedUsing = OnRep_Economy) FName SelectedRobberVehicle = NAME_None;
 
 	UFUNCTION() void OnRep_Team();
 	UFUNCTION() void OnRep_Economy();

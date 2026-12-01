@@ -1,4 +1,4 @@
-#include "CVREconomyLedger.h"
+﻿#include "CVREconomyLedger.h"
 #include <cmath>
 
 namespace CVR

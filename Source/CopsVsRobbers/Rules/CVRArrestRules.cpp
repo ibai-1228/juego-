@@ -1,4 +1,4 @@
-#include "CVRArrestRules.h"
+﻿#include "CVRArrestRules.h"
 #include <algorithm>
 #include <cmath>
 

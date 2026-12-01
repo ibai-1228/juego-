@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
@@ -73,6 +73,12 @@ public:
 	void SetVehicle(ACVRVehicle* Vehicle) { CurrentVehicle = Vehicle; }
 	void GiveWeapon(TSubclassOf<ACVRWeapon> WeaponClass);
 	void RefillAmmo();
+	/** Coloca las piezas de ropa equipadas (mallas del catálogo) sobre el personaje. En todas las máquinas. */
+	void ApplyOutfit();
+	virtual void OnRep_PlayerState() override;
+
+	/** Para el HUD local: texto del objeto enfocado (vacío si no hay). */
+	const FText& GetFocusPrompt() const { return FocusPrompt; }
 
 	/** Recibe la recompensa de un minijuego de hackeo terminado en el cliente. */
 	UFUNCTION(Server, Reliable, BlueprintCallable)
@@ -177,6 +183,8 @@ private:
 	void ApplyFallbackAppearance();
 	FText BuildPrompt(const ICVRInteractable* I) const;
 	int32 CameraPresetIndex = 0;
+	FText FocusPrompt;
+	UPROPERTY(Transient) TArray<TObjectPtr<USceneComponent>> OutfitComponents;
 	void UpdateInteractFocus();
 	void TickServerInteraction(float DeltaSeconds);
 	void CancelInteraction();

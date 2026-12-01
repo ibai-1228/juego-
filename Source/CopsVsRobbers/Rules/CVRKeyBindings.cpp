@@ -1,4 +1,4 @@
-#include "CVRKeyBindings.h"
+﻿#include "CVRKeyBindings.h"
 #include <algorithm>
 #include <set>
 #include <sstream>
@@ -63,7 +63,7 @@ namespace CVR
 
 	bool FKeyBindings::IsReservedKey(const std::string& Key)
 	{
-		return Key == "Escape";
+		return Key == "Escape" || Key == "P";   // pausa (P sirve en el editor, donde Escape detiene el PIE)
 	}
 
 	FRebindResult FKeyBindings::Rebind(const std::string& Action, const std::string& NewKey)

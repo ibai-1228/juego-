@@ -1,4 +1,4 @@
-#include "Input/CVRInputSubsystem.h"
+﻿#include "Input/CVRInputSubsystem.h"
 #include "Input/CVRInputSaveGame.h"
 #include "CopsVsRobbers.h"
 #include "EnhancedInputSubsystems.h"
@@ -25,6 +25,7 @@ namespace
 		{ TEXT("Steer"), EInputActionValueType::Axis1D },    { TEXT("Handbrake"), EInputActionValueType::Boolean },
 		{ TEXT("Exit"), EInputActionValueType::Boolean },    { TEXT("Lights"), EInputActionValueType::Boolean },
 		{ TEXT("Siren"), EInputActionValueType::Boolean },   { TEXT("Horn"), EInputActionValueType::Boolean },
+		{ TEXT("Pause"), EInputActionValueType::Boolean },
 	};
 
 	FText ActionDisplayName(const FString& Id)
@@ -153,6 +154,13 @@ void UCVRInputSubsystem::RebuildMappings()
 	MapSimple(VehicleContext, "Vehicle.Siren", "Siren");
 	MapSimple(VehicleContext, "Vehicle.Horn", "Horn");
 	MapSimple(VehicleContext, "Vehicle.ChangeSeat", "ChangeSeat");
+
+	// Pausa: Escape (reservada, no reasignable) y P (en el editor Escape detiene el PIE).
+	for (UInputMappingContext* IMC : { OnFootContext.Get(), VehicleContext.Get() })
+	{
+		IMC->MapKey(GetAction("Pause"), EKeys::Escape);
+		IMC->MapKey(GetAction("Pause"), EKeys::P);
+	}
 
 	if (bHasActiveContext)
 	{

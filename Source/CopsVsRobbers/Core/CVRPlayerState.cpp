@@ -1,5 +1,6 @@
-#include "Core/CVRPlayerState.h"
+﻿#include "Core/CVRPlayerState.h"
 #include "Net/UnrealNetwork.h"
+#include "Characters/CVRCharacter.h"
 
 ACVRPlayerState::ACVRPlayerState()
 {
@@ -20,6 +21,7 @@ void ACVRPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME_CONDITION(ACVRPlayerState, Garage, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(ACVRPlayerState, SelectedPoliceVehicle, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(ACVRPlayerState, SelectedRobberVehicle, COND_OwnerOnly);
+	DOREPLIFETIME(ACVRPlayerState, EquippedOutfit);
 }
 
 float ACVRPlayerState::GetLevelProgress() const
@@ -77,6 +79,7 @@ void ACVRPlayerState::ApplyProfile(const FCVRProfile& Profile)
 	Garage = Profile.Garage;
 	SelectedPoliceVehicle = Profile.SelectedPoliceVehicle;
 	SelectedRobberVehicle = Profile.SelectedRobberVehicle;
+	EquippedOutfit = Profile.EquippedOutfit;
 	OnRep_XP(XP);
 }
 
@@ -90,6 +93,7 @@ FCVRProfile ACVRPlayerState::BuildProfile(int64 BankFromEconomy) const
 	P.Garage = Garage;
 	P.SelectedPoliceVehicle = SelectedPoliceVehicle;
 	P.SelectedRobberVehicle = SelectedRobberVehicle;
+	P.EquippedOutfit = EquippedOutfit;
 	return P;
 }
 
@@ -131,4 +135,17 @@ void ACVRPlayerState::SetSelectedVehicle(FName VehicleId)
 {
 	check(HasAuthority());
 	(Team == ECVRTeam::Police ? SelectedPoliceVehicle : SelectedRobberVehicle) = VehicleId;
+}
+
+void ACVRPlayerState::SetEquippedOutfit(const TArray<FName>& Items)
+{
+	check(HasAuthority());
+	EquippedOutfit = Items;
+	OnRep_Outfit();
+}
+
+void ACVRPlayerState::OnRep_Outfit()
+{
+	if (ACVRCharacter* C = Cast<ACVRCharacter>(GetPawn())) C->ApplyOutfit();
+	OnEconomyChanged.Broadcast();
 }

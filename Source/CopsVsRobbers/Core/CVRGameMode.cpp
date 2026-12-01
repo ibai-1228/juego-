@@ -1,4 +1,4 @@
-#include "Core/CVRGameMode.h"
+﻿#include "Core/CVRGameMode.h"
 #include "Core/CVRGameState.h"
 #include "Core/CVRPlayerState.h"
 #include "Core/CVRPlayerController.h"
@@ -42,6 +42,20 @@ void ACVRGameMode::BeginPlay()
 		E->ArrestConfig.AssistBountyPerStar = AssistBountyPerStar;
 		E->ArrestConfig.AssistLootBonus = AssistLootBonus;
 		E->ArrestConfig.MinAssistScore = MinAssistScore;
+	}
+}
+
+void ACVRGameMode::EndPlay(const EEndPlayReason::Type Reason)
+{
+	SaveAllProfiles(); // cambio de mapa / cierre: no se pierde la XP ni las estadísticas
+	Super::EndPlay(Reason);
+}
+
+void ACVRGameMode::SaveAllProfiles() const
+{
+	if (const AGameStateBase* GS = GetGameState<AGameStateBase>())
+	{
+		for (APlayerState* PS : GS->PlayerArray) SaveProfile(Cast<ACVRPlayerState>(PS));
 	}
 }
 
@@ -224,6 +238,13 @@ void ACVRGameMode::Tick(float DeltaSeconds)
 	if (ACVRGameState* GS = GetGameState<ACVRGameState>())
 	{
 		GS->TimeOfDayMinutes = FMath::Fmod(GS->TimeOfDayMinutes + DeltaSeconds * GameMinutesPerSecond, 1440.f);
+	}
+
+	AutosaveAccum += DeltaSeconds;
+	if (AutosaveAccum >= 60.f)
+	{
+		AutosaveAccum = 0.f;
+		SaveAllProfiles();
 	}
 
 	PursuitTimerAccum += DeltaSeconds;
@@ -590,6 +611,50 @@ void ACVRGameMode::HandleSelectVehicle(ACVRPlayerController* PC, FName VehicleId
 	PS->SetSelectedVehicle(VehicleId);
 	SaveProfile(PS);
 	Notify(PC, FText::Format(LOCTEXT("Selected", "Vehículo seleccionado: {0}"), Item->DisplayName));
+}
+
+bool ACVRGameMode::IsCharacterCategory(ECVRItemCategory C)
+{
+	switch (C)
+	{
+	case ECVRItemCategory::Uniform: case ECVRItemCategory::Mask: case ECVRItemCategory::Accessory:
+	case ECVRItemCategory::Backpack: case ECVRItemCategory::Clothing: case ECVRItemCategory::Appearance:
+	case ECVRItemCategory::Vest:
+		return true;
+	default:
+		return false;
+	}
+}
+
+void ACVRGameMode::HandleEquipCharacterItem(ACVRPlayerController* PC, FName ItemId)
+{
+	ACVRPlayerState* PS = PC ? PC->GetPlayerState<ACVRPlayerState>() : nullptr;
+	const UCVRCatalogSubsystem* Catalog = UCVRCatalogSubsystem::Get(this);
+	const FCVRShopItem* Item = Catalog ? Catalog->FindItem(ItemId) : nullptr;
+	if (!PS || !Item || !IsCharacterCategory(Item->Category)) return;
+	if (!PS->OwnsItem(ItemId))
+	{
+		Notify(PC, LOCTEXT("NotOwnedOutfit", "Primero tienes que comprarlo en la tienda."));
+		return;
+	}
+
+	TArray<FName> Outfit = PS->GetEquippedOutfit();
+	if (Outfit.Contains(ItemId))
+	{
+		Outfit.Remove(ItemId);
+	}
+	else
+	{
+		// Una pieza por categoría.
+		Outfit.RemoveAll([&](const FName& Other)
+		{
+			const FCVRShopItem* O = Catalog->FindItem(Other);
+			return !O || O->Category == Item->Category;
+		});
+		Outfit.Add(ItemId);
+	}
+	PS->SetEquippedOutfit(Outfit);
+	SaveProfile(PS);
 }
 
 void ACVRGameMode::RefreshSpawnedVehicles(ACVRPlayerState* PS, FName VehicleId) const

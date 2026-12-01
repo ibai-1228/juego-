@@ -48,6 +48,7 @@ Elegir bando ─┬─ LADRÓN ─ atraco (fases) ─ alarma ─ ★ nivel de b�
 | Tráfico | `ACVRTrafficLane`, `ACVRVehicle` (IA) | Carriles con *spline* y cruces, IA que sigue el carril, frena ante obstáculos y se detiene si hay pánico |
 | Peatones | `ACVRPedestrian` | Pasean por la NavMesh, huyen de disparos y atracos, muerte con *ragdoll* replicada |
 | Población | `ACVRPopulationManager` | Genera y retira peatones y tráfico en un anillo alrededor de los jugadores |
+| Interfaz | `UI/*`, `ACVRPlayerController`, `UCVRSessionSubsystem` | Menú principal, selección de bando, HUD (dinero, estrellas, munición, velocidad, avisos, radio y persecuciones para la policía), tienda y personalización con vista previa 3D, garaje con mejoras, estadísticas, ajustes de controles y gráficos, pausa, minijuego de hackeo. Todo en C++ |
 | Mundo | `ACVRSafehouse`, `ACVRSupplyStation`, `ACVRGarage` | Blanqueo (exige 0 estrellas), armería y tienda, garaje con el coche personalizado del jugador |
 | Render | `Config/DefaultEngine.ini` | Lumen (GI y reflejos, RT por hardware), Nanite, Virtual Shadow Maps, DX12, Steam (AppID de pruebas 480) |
 
@@ -99,7 +100,7 @@ Elegir bando ─┬─ LADRÓN ─ atraco (fases) ─ alarma ─ ★ nivel de b�
    * `BP_Weapon_*` (de `CVRWeapon`): malla con socket `Muzzle`, estadísticas, montajes y efectos.
    * `BP_Car_*` (de `CVRVehicle`): Chaos Vehicle con sockets de asiento `seat_driver`, `seat_fp`, `seat_rl` y `seat_rr`, de cámara `cam_hood` y `cam_interior`, de faros `light_fl` y `light_fr`, y un material con el parámetro `BodyColor`.
    * `BP_GameMode` (de `CVRGameMode`): asignar las clases de personaje y `ShopTable`. Las recompensas de arresto se ajustan en *Rules / Arrest*.
-   * `BP_PlayerController`: implementar `ShowTeamSelectionUI`, `OnPoliceAlert`, `OnNotify` y `ShowShopUI` con widgets UMG.
+   * La interfaz (menús, HUD, tienda, garaje, ajustes, minijuego de hackeo) está hecha en C++: no hace falta crear widgets. Ver `docs/UI.md`.
 5. **Mapa:** `PlayerStart` con tag `Police`, `Robbers`, `Jail` y `Hospital`; colocar `CVRHeistTarget` (fila de la DataTable y puntos de cada fase), `CVRSafehouse`, `CVRSupplyStation` y `CVRGarage`, carriles `CVRTrafficLane` conectados, un `CVRPopulationManager` y un `NavMeshBoundsVolume`.
 6. Iniciar el juego en el editor con 2–4 jugadores en modo *Listen Server*.
 

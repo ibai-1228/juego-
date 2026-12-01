@@ -1,4 +1,4 @@
-#include "Characters/CVRCharacter.h"
+﻿#include "Characters/CVRCharacter.h"
 #include "Characters/CVRHealthComponent.h"
 #include "Weapons/CVRWeapon.h"
 #include "Vehicles/CVRVehicle.h"
@@ -8,6 +8,8 @@
 #include "Core/CVRPlayerState.h"
 #include "Core/CVRPlayerController.h"
 #include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Components/CapsuleComponent.h"
 #include "EnhancedInputComponent.h"
 #include "Input/CVRInputSubsystem.h"
@@ -122,6 +124,50 @@ void ACVRCharacter::PossessedBy(AController* NewController)
 	}
 	if (Inventory.Num() > 0) CurrentWeapon = Inventory[0];
 	AttachWeapons();
+	ApplyOutfit();
+}
+
+void ACVRCharacter::OnRep_PlayerState()
+{
+	Super::OnRep_PlayerState();
+	ApplyOutfit();
+}
+
+void ACVRCharacter::ApplyOutfit()
+{
+	for (USceneComponent* C : OutfitComponents) { if (C) C->DestroyComponent(); }
+	OutfitComponents.Reset();
+
+	const ACVRPlayerState* PS = GetPlayerState<ACVRPlayerState>();
+	const UCVRCatalogSubsystem* Catalog = UCVRCatalogSubsystem::Get(this);
+	if (!PS || !Catalog || GetNetMode() == NM_DedicatedServer) return;
+
+	for (const FName& Id : PS->GetEquippedOutfit())
+	{
+		const FCVRShopItem* Item = Catalog->FindItem(Id);
+		UObject* Asset = Item ? Item->PreviewAsset.LoadSynchronous() : nullptr;
+		if (USkeletalMesh* SK = Cast<USkeletalMesh>(Asset))
+		{
+			// Ropa con el mismo esqueleto: sigue la animación del cuerpo.
+			USkeletalMeshComponent* Part = NewObject<USkeletalMeshComponent>(this);
+			Part->SetSkeletalMeshAsset(SK);
+			Part->SetupAttachment(GetMesh());
+			Part->SetLeaderPoseComponent(GetMesh());
+			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Part->RegisterComponent();
+			OutfitComponents.Add(Part);
+		}
+		else if (UStaticMesh* SM = Cast<UStaticMesh>(Asset))
+		{
+			// Accesorio rígido (gorra, gafas, mochila) en su socket.
+			UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+			Part->SetStaticMesh(SM);
+			Part->SetupAttachment(GetMesh(), Item->AttachSocket);
+			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Part->RegisterComponent();
+			OutfitComponents.Add(Part);
+		}
+	}
 }
 
 void ACVRCharacter::Destroyed()
@@ -483,7 +529,8 @@ void ACVRCharacter::UpdateInteractFocus()
 	{
 		FocusedInteractable = NewFocus;
 		const ICVRInteractable* I = Cast<ICVRInteractable>(NewFocus);
-		OnInteractFocusChanged(NewFocus, I ? BuildPrompt(I) : FText::GetEmpty());
+		FocusPrompt = I ? BuildPrompt(I) : FText::GetEmpty();
+		OnInteractFocusChanged(NewFocus, FocusPrompt);
 	}
 }
 
@@ -571,6 +618,7 @@ void ACVRCharacter::Server_CompleteHack_Implementation(AActor* HeistTarget)
 
 void ACVRCharacter::Client_StartHack_Implementation(AActor* HeistTarget, float TimeLimit)
 {
+	if (ACVRPlayerController* PC = Cast<ACVRPlayerController>(GetController())) PC->OpenHackMinigame(HeistTarget, TimeLimit);
 	OnStartHackMinigame(HeistTarget, TimeLimit);
 }
 

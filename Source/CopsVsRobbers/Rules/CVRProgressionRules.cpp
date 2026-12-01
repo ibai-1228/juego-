@@ -1,4 +1,4 @@
-#include "CVRProgressionRules.h"
+﻿#include "CVRProgressionRules.h"
 #include <algorithm>
 #include <cmath>
 

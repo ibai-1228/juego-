@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 // Núcleo de la economía. C++ puro (sin dependencias de Unreal) para poder probarlo
 // fuera del motor: ver /Tests. El servidor es el único que lo ejecuta.
 //

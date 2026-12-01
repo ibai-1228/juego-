@@ -304,6 +304,7 @@ TEST(Reasignar_rechaza_errores)
 	CHECK(B.Rebind("OnFoot.Volar", "V").Error == ERebindError::UnknownAction);
 	CHECK(B.Rebind("OnFoot.Jump", "").Error == ERebindError::EmptyKey);
 	CHECK(B.Rebind("OnFoot.Jump", "Escape").Error == ERebindError::ReservedKey);
+	CHECK(B.Rebind("Vehicle.Horn", "P").Error == ERebindError::ReservedKey);
 	CHECK(B.KeyFor("OnFoot.Jump") == "SpaceBar");
 	CHECK(B.Rebind("OnFoot.Jump", "SpaceBar").Ok());  // misma tecla: sin cambios
 }

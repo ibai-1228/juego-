@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 // Reparto de recompensas por arresto (C++ puro, probado en /Tests).
 //
 // Diseño:

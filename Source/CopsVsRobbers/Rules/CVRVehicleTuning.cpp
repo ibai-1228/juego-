@@ -1,4 +1,4 @@
-#include "CVRVehicleTuning.h"
+﻿#include "CVRVehicleTuning.h"
 #include <algorithm>
 #include <cmath>
 
