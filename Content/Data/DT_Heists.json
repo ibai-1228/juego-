@@ -1,0 +1,76 @@
+[
+  {
+    "Name": "ConvenienceStore",
+    "DisplayName": "Tienda 24h",
+    "Type": "ConvenienceStore",
+    "Difficulty": 1,
+    "Stages": [
+      { "Type": "HoldInteract", "Objective": "Amenazar al cajero", "Duration": 6.0, "RequiredTool": "None", "bTriggersAlarm": false },
+      { "Type": "LootZone", "Objective": "Vaciar la caja registradora", "Duration": 20.0, "RequiredTool": "None", "bTriggersAlarm": false }
+    ],
+    "CashPool": 1500, "AlarmDelay": 25.0, "WantedLevelGained": 1, "CooldownTime": 240.0,
+    "MinPoliceOnline": 0, "RequiredLevel": 1, "XPReward": 100
+  },
+  {
+    "Name": "GasStation",
+    "DisplayName": "Gasolinera",
+    "Type": "GasStation",
+    "Difficulty": 1,
+    "Stages": [
+      { "Type": "HoldInteract", "Objective": "Forzar la caja registradora", "Duration": 8.0, "RequiredTool": "Lockpick", "bTriggersAlarm": false },
+      { "Type": "HoldInteract", "Objective": "Abrir la caja fuerte de la trastienda", "Duration": 12.0, "RequiredTool": "Lockpick", "bTriggersAlarm": false }
+    ],
+    "CashPool": 2500, "AlarmDelay": 20.0, "WantedLevelGained": 1, "CooldownTime": 300.0,
+    "MinPoliceOnline": 0, "RequiredLevel": 1, "XPReward": 140
+  },
+  {
+    "Name": "Electronics",
+    "DisplayName": "Tienda de electrónica",
+    "Type": "Electronics",
+    "Difficulty": 2,
+    "Stages": [
+      { "Type": "Hack", "Objective": "Desactivar las cámaras", "Duration": 1.0, "RequiredTool": "Hacker", "bTriggersAlarm": false },
+      { "Type": "LootZone", "Objective": "Cargar la mercancía", "Duration": 30.0, "RequiredTool": "None", "bTriggersAlarm": false }
+    ],
+    "CashPool": 6000, "AlarmDelay": 40.0, "WantedLevelGained": 2, "CooldownTime": 420.0,
+    "MinPoliceOnline": 1, "RequiredLevel": 3, "XPReward": 260
+  },
+  {
+    "Name": "Jewelry",
+    "DisplayName": "Joyería",
+    "Type": "Jewelry",
+    "Difficulty": 3,
+    "Stages": [
+      { "Type": "HoldInteract", "Objective": "Romper las vitrinas", "Duration": 4.0, "RequiredTool": "None", "bTriggersAlarm": true },
+      { "Type": "LootZone", "Objective": "Coger las joyas", "Duration": 25.0, "RequiredTool": "None", "bTriggersAlarm": false }
+    ],
+    "CashPool": 9000, "AlarmDelay": 5.0, "WantedLevelGained": 2, "CooldownTime": 600.0,
+    "MinPoliceOnline": 2, "RequiredLevel": 5, "XPReward": 400
+  },
+  {
+    "Name": "Museum",
+    "DisplayName": "Museo de Historia",
+    "Type": "Museum",
+    "Difficulty": 4,
+    "Stages": [
+      { "Type": "Hack", "Objective": "Desactivar la red de láseres", "Duration": 1.0, "RequiredTool": "Hacker", "bTriggersAlarm": false },
+      { "Type": "HoldInteract", "Objective": "Cortar la vitrina blindada", "Duration": 15.0, "RequiredTool": "Thermite", "bTriggersAlarm": false },
+      { "Type": "LootZone", "Objective": "Llevarse las piezas", "Duration": 20.0, "RequiredTool": "None", "bTriggersAlarm": false }
+    ],
+    "CashPool": 20000, "AlarmDelay": 60.0, "WantedLevelGained": 3, "CooldownTime": 900.0,
+    "MinPoliceOnline": 2, "RequiredLevel": 8, "XPReward": 800
+  },
+  {
+    "Name": "Bank",
+    "DisplayName": "Banco Central",
+    "Type": "Bank",
+    "Difficulty": 5,
+    "Stages": [
+      { "Type": "Hack", "Objective": "Hackear la puerta de seguridad", "Duration": 1.0, "RequiredTool": "Hacker", "bTriggersAlarm": false },
+      { "Type": "Drill", "Objective": "Colocar el taladro en la cámara acorazada", "Duration": 90.0, "RequiredTool": "Drill", "bTriggersAlarm": true },
+      { "Type": "LootZone", "Objective": "Llenar las bolsas", "Duration": 40.0, "RequiredTool": "None", "bTriggersAlarm": false }
+    ],
+    "CashPool": 30000, "AlarmDelay": 45.0, "WantedLevelGained": 4, "CooldownTime": 1200.0,
+    "MinPoliceOnline": 3, "RequiredLevel": 10, "XPReward": 1500
+  }
+]

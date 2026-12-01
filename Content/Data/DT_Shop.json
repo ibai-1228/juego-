@@ -1,0 +1,23 @@
+[
+  { "Name": "Hacker",   "DisplayName": "Dispositivo de hackeo", "Category": "Tool", "Team": "Robbers", "Price": 2500, "RequiredLevel": 3, "Color": {"R":1,"G":1,"B":1,"A":1}, "Value": 0, "ActorClass": "None" },
+  { "Name": "Thermite",      "DisplayName": "Termita",               "Category": "Tool", "Team": "Robbers", "Price": 5000, "RequiredLevel": 8, "Color": {"R":1,"G":1,"B":1,"A":1}, "Value": 0, "ActorClass": "None" },
+  { "Name": "Drill",         "DisplayName": "Taladro industrial",    "Category": "Tool", "Team": "Robbers", "Price": 8000, "RequiredLevel": 10, "Color": {"R":1,"G":1,"B":1,"A":1}, "Value": 0, "ActorClass": "None" },
+
+  { "Name": "W_Robber_SMG",     "DisplayName": "Subfusil V-9",       "Category": "Weapon", "Team": "Robbers", "Price": 6000, "RequiredLevel": 4, "Color": {"R":1,"G":1,"B":1,"A":1}, "Value": 0, "ActorClass": "/Game/Weapons/BP_Weapon_SMG.BP_Weapon_SMG_C" },
+  { "Name": "W_Robber_Shotgun", "DisplayName": "Escopeta Brecha",    "Category": "Weapon", "Team": "Robbers", "Price": 9000, "RequiredLevel": 7, "Color": {"R":1,"G":1,"B":1,"A":1}, "Value": 0, "ActorClass": "/Game/Weapons/BP_Weapon_Shotgun.BP_Weapon_Shotgun_C" },
+  { "Name": "W_Police_Rifle",   "DisplayName": "Carabina de patrulla","Category": "Weapon", "Team": "Police",  "Price": 7000, "RequiredLevel": 5, "Color": {"R":1,"G":1,"B":1,"A":1}, "Value": 0, "ActorClass": "/Game/Weapons/BP_Weapon_Rifle.BP_Weapon_Rifle_C" },
+
+  { "Name": "Armor_Light",   "DisplayName": "Chaleco ligero",        "Category": "Armor", "Team": "None", "Price": 1500, "RequiredLevel": 2, "Color": {"R":1,"G":1,"B":1,"A":1}, "Value": 50,  "ActorClass": "None" },
+  { "Name": "Armor_Heavy",   "DisplayName": "Chaleco pesado",        "Category": "Armor", "Team": "None", "Price": 5000, "RequiredLevel": 6, "Color": {"R":1,"G":1,"B":1,"A":1}, "Value": 100, "ActorClass": "None" },
+
+  { "Name": "Veh_Robber_Muscle",   "DisplayName": "Muscle car Stallion", "Category": "Vehicle", "Team": "Robbers", "Price": 15000, "RequiredLevel": 4, "Color": {"R":1,"G":1,"B":1,"A":1}, "Value": 0, "ActorClass": "/Game/Vehicles/BP_Car_Muscle.BP_Car_Muscle_C" },
+  { "Name": "Veh_Police_Interceptor","DisplayName": "Interceptor",       "Category": "Vehicle", "Team": "Police",  "Price": 15000, "RequiredLevel": 4, "Color": {"R":1,"G":1,"B":1,"A":1}, "Value": 0, "ActorClass": "/Game/Vehicles/BP_Car_Interceptor.BP_Car_Interceptor_C" },
+
+  { "Name": "Paint_MatteBlack", "DisplayName": "Pintura negro mate", "Category": "VehicleSkin", "Team": "None", "Price": 800, "RequiredLevel": 1, "Color": {"R":0.02,"G":0.02,"B":0.02,"A":1}, "Value": 0, "ActorClass": "None" },
+  { "Name": "Paint_Crimson",    "DisplayName": "Pintura carmesí",    "Category": "VehicleSkin", "Team": "None", "Price": 800, "RequiredLevel": 1, "Color": {"R":0.45,"G":0.02,"B":0.03,"A":1}, "Value": 0, "ActorClass": "None" },
+  { "Name": "Engine_1", "DisplayName": "Motor nivel 1",  "Category": "VehicleEngine", "Team": "None", "Price": 3000,  "RequiredLevel": 2, "Color": {"R":1,"G":1,"B":1,"A":1}, "Value": 1, "ActorClass": "None" },
+  { "Name": "Engine_2", "DisplayName": "Motor nivel 2",  "Category": "VehicleEngine", "Team": "None", "Price": 7000,  "RequiredLevel": 5, "Color": {"R":1,"G":1,"B":1,"A":1}, "Value": 2, "ActorClass": "None" },
+  { "Name": "Engine_3", "DisplayName": "Motor nivel 3",  "Category": "VehicleEngine", "Team": "None", "Price": 14000, "RequiredLevel": 9, "Color": {"R":1,"G":1,"B":1,"A":1}, "Value": 3, "ActorClass": "None" },
+  { "Name": "VArmor_1", "DisplayName": "Blindaje de chasis 1", "Category": "VehicleArmor", "Team": "None", "Price": 4000,  "RequiredLevel": 3, "Color": {"R":1,"G":1,"B":1,"A":1}, "Value": 1, "ActorClass": "None" },
+  { "Name": "VArmor_2", "DisplayName": "Blindaje de chasis 2", "Category": "VehicleArmor", "Team": "None", "Price": 9000,  "RequiredLevel": 6, "Color": {"R":1,"G":1,"B":1,"A":1}, "Value": 2, "ActorClass": "None" }
+]
