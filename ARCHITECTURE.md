@@ -134,7 +134,7 @@ Leyenda: ✅ hecho y probado · 🟡 código escrito, **sin compilar en Unreal**
 | 5 · Atracos | 6 establecimientos, 4 mecánicas, alarma, enfriamiento | 🟡 C++ + datos |
 | 6 · Policía y arrestos | Táser, esposar, recompensas, asistencias, alertas | ✅ reglas · 🟡 integración |
 | 7 · Economía | Libro de cuentas, blanqueo, multas, idempotencia | ✅ reglas · 🟡 integración |
-| 8 · Tienda y garaje | Catálogo con descripción/estadísticas/requisitos, compra validada, mejoras y estética por vehículo con precio calculado, selección de vehículo | 🟡 lógica de servidor · ⬜ ropa/uniformes/máscaras, mejoras de armas, interfaz (Fase 9) |
+| 8 · Tienda y garaje | Catálogo con descripción/estadísticas/requisitos, compra validada, mejoras y estética por vehículo, selección de vehículo, ropa/uniformes/máscaras/accesorios/mochilas equipables | 🟡 C++ · ⬜ mallas de ropa, mejoras y aspectos de armas |
 | 9 · Interfaz | Menú principal (mapa propio), pausa, selección de bando, HUD, tienda y personalización con vista previa 3D, garaje, estadísticas, ajustes (controles reasignables, gráficos, ultrawide), minijuego de hackeo; todo en C++ | 🟡 C++ · ⬜ pulido visual (iconos, fuentes, animaciones de UI), audio de UI |
 | 10 · IA | Peatones, tráfico por carriles | 🟡 básico · ⬜ semáforos, ceder a emergencias, policía NPC |
 | 11 · Multijugador | Arquitectura con servidor autoritativo desde el inicio | 🟡 · ⬜ sesiones Steam, servidor dedicado probado |
