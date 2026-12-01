@@ -9,7 +9,10 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SplineComponent.h"
 #include "EnhancedInputComponent.h"
-#include "EnhancedInputSubsystems.h"
+#include "Input/CVRInputSubsystem.h"
+#include "InputAction.h"
+#include "Components/SpotLightComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Engine/DamageEvents.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -34,6 +37,27 @@ ACVRVehicle::ACVRVehicle()
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 
+	CameraPresets.Add(FCVRCameraPreset::Make(NSLOCTEXT("CVRCamera", "ChaseFar", "Persecución lejana"), 650.f, FVector(0.f, 0.f, 180.f), 90.f));
+	CameraPresets.Add(FCVRCameraPreset::Make(NSLOCTEXT("CVRCamera", "ChaseNear", "Persecución cercana"), 420.f, FVector(0.f, 0.f, 130.f), 90.f));
+	CameraPresets.Add(FCVRCameraPreset::Make(NSLOCTEXT("CVRCamera", "Hood", "Capó"), 0.f, FVector::ZeroVector, 95.f, "cam_hood"));
+	CameraPresets.Add(FCVRCameraPreset::Make(NSLOCTEXT("CVRCamera", "Interior", "Interior"), 0.f, FVector::ZeroVector, 80.f, "cam_interior"));
+
+	auto MakeHeadlight = [this](const TCHAR* Name, FName Socket, float Side)
+	{
+		USpotLightComponent* L = CreateDefaultSubobject<USpotLightComponent>(Name);
+		L->SetupAttachment(GetMesh(), Socket);
+		// Si la malla no tiene el socket, posición aproximada delante del coche.
+		L->SetRelativeLocation(FVector(230.f, Side * 75.f, 70.f));
+		L->SetIntensity(0.f);
+		L->SetAttenuationRadius(4000.f);
+		L->SetOuterConeAngle(32.f);
+		L->SetInnerConeAngle(12.f);
+		L->SetCastShadows(false);
+		return L;
+	};
+	HeadlightLeft = MakeHeadlight(TEXT("HeadlightLeft"), "light_fl", -1.f);
+	HeadlightRight = MakeHeadlight(TEXT("HeadlightRight"), "light_fr", 1.f);
+
 	Health = CreateDefaultSubobject<UCVRHealthComponent>(TEXT("Health"));
 	Health->MaxHealth = 1000.f;
 
@@ -46,6 +70,7 @@ void ACVRVehicle::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ACVRVehicle, bSirenOn);
+	DOREPLIFETIME(ACVRVehicle, bLightsOn);
 	DOREPLIFETIME(ACVRVehicle, bWrecked);
 	DOREPLIFETIME(ACVRVehicle, Look);
 	DOREPLIFETIME(ACVRVehicle, Driver);
@@ -80,9 +105,9 @@ bool ACVRVehicle::CanInteract(const ACVRCharacter* By) const
 
 FText ACVRVehicle::GetInteractPrompt(const ACVRCharacter* By) const
 {
-	if (Driver) return LOCTEXT("Passenger", "[E] Subir como pasajero");
-	if (GetInteractDuration(By) > 0.f) return LOCTEXT("Force", "Mantén [E] para forzar el vehículo");
-	return LOCTEXT("Drive", "[E] Conducir");
+	if (Driver) return LOCTEXT("Passenger", "Subir como pasajero");
+	if (GetInteractDuration(By) > 0.f) return LOCTEXT("Force", "Forzar el vehículo");
+	return LOCTEXT("Drive", "Conducir");
 }
 
 float ACVRVehicle::GetInteractDuration(const ACVRCharacter* By) const
@@ -214,48 +239,151 @@ void ACVRVehicle::EjectAll()
 	if (Driver) RequestExit(Driver);
 }
 
+void ACVRVehicle::ReseatPassengers()
+{
+	for (int32 i = 0; i < Passengers.Num(); ++i)
+	{
+		if (Passengers[i]) SeatCharacter(Passengers[i], i + 1);
+	}
+}
+
+void ACVRVehicle::RequestChangeSeat(ACVRCharacter* C)
+{
+	if (!HasAuthority() || !C || bWrecked || FMath::Abs(GetSpeedKmh()) > 10.f) return;
+
+	if (C == Driver)
+	{
+		if (Passengers.Num() >= FMath::Min(MaxPassengers, SeatSockets.Num() - 1)) return;
+		AController* Ctrl = GetController();
+		Driver = nullptr;
+		Passengers.Add(C);
+		ReseatPassengers();
+		if (UChaosVehicleMovementComponent* Move = GetVehicleMovementComponent())
+		{
+			Move->SetThrottleInput(0.f);
+			Move->SetHandbrakeInput(true);
+		}
+		if (Ctrl)
+		{
+			Ctrl->UnPossess();
+			Ctrl->Possess(C);
+			if (APlayerController* PC = Cast<APlayerController>(Ctrl)) PC->SetViewTargetWithBlend(this, 0.3f);
+		}
+	}
+	else if (Passengers.Contains(C) && !Driver)
+	{
+		AController* Ctrl = C->GetController();
+		Passengers.Remove(C);
+		ReseatPassengers();
+		Driver = C;
+		SeatCharacter(C, 0);
+		if (Ctrl)
+		{
+			Ctrl->UnPossess();
+			Ctrl->Possess(this);
+		}
+	}
+}
+
 // ------------------------------------------------------------ input
 
 void ACVRVehicle::PawnClientRestart()
 {
 	Super::PawnClientRestart();
-	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (UCVRInputSubsystem* In = PC && PC->GetLocalPlayer() ? PC->GetLocalPlayer()->GetSubsystem<UCVRInputSubsystem>() : nullptr)
 	{
-		if (auto* Sub = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
-		{
-			Sub->ClearAllMappings();
-			if (VehicleMapping) Sub->AddMappingContext(VehicleMapping, 0);
-		}
+		In->ActivateContext(ECVRInputContext::Vehicle);
 	}
+	ApplyCameraPreset();
 }
 
 void ACVRVehicle::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
 	UEnhancedInputComponent* EIC = CastChecked<UEnhancedInputComponent>(PlayerInputComponent);
-	if (ThrottleAction)
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	UCVRInputSubsystem* In = PC && PC->GetLocalPlayer() ? PC->GetLocalPlayer()->GetSubsystem<UCVRInputSubsystem>() : nullptr;
+	if (!In) return;
+
+	using E = ETriggerEvent;
+	EIC->BindAction(In->GetAction("Throttle"), E::Triggered, this, &ACVRVehicle::Input_Throttle);
+	EIC->BindAction(In->GetAction("Throttle"), E::Completed, this, &ACVRVehicle::Input_Throttle);
+	EIC->BindAction(In->GetAction("Brake"), E::Triggered, this, &ACVRVehicle::Input_Brake);
+	EIC->BindAction(In->GetAction("Brake"), E::Completed, this, &ACVRVehicle::Input_Brake);
+	EIC->BindAction(In->GetAction("Steer"), E::Triggered, this, &ACVRVehicle::Input_Steer);
+	EIC->BindAction(In->GetAction("Steer"), E::Completed, this, &ACVRVehicle::Input_Steer);
+	EIC->BindAction(In->GetAction("Handbrake"), E::Started, this, &ACVRVehicle::Input_HandbrakeOn);
+	EIC->BindAction(In->GetAction("Handbrake"), E::Completed, this, &ACVRVehicle::Input_HandbrakeOff);
+	EIC->BindAction(In->GetAction("Look"), E::Triggered, this, &ACVRVehicle::Input_Look);
+	EIC->BindAction(In->GetAction("Exit"), E::Started, this, &ACVRVehicle::Input_Exit);
+	EIC->BindAction(In->GetAction("Siren"), E::Started, this, &ACVRVehicle::Input_Siren);
+	EIC->BindAction(In->GetAction("Lights"), E::Started, this, &ACVRVehicle::Input_Lights);
+	EIC->BindAction(In->GetAction("Horn"), E::Started, this, &ACVRVehicle::Input_Horn);
+	EIC->BindAction(In->GetAction("Camera"), E::Started, this, &ACVRVehicle::Input_Camera);
+	EIC->BindAction(In->GetAction("ChangeSeat"), E::Started, this, &ACVRVehicle::Input_ChangeSeat);
+}
+
+void ACVRVehicle::Input_Lights() { Server_ToggleLights(); }
+void ACVRVehicle::Input_Horn() { Server_Horn(); }
+void ACVRVehicle::Input_ChangeSeat() { Server_ChangeSeat(); }
+
+void ACVRVehicle::Input_Camera()
+{
+	if (CameraPresets.Num() == 0) return;
+	CameraPresetIndex = (CameraPresetIndex + 1) % CameraPresets.Num();
+	ApplyCameraPreset();
+}
+
+void ACVRVehicle::ApplyCameraPreset()
+{
+	if (CameraPresets.Num() == 0) return;
+	const FCVRCameraPreset& P = CameraPresets[FMath::Clamp(CameraPresetIndex, 0, CameraPresets.Num() - 1)];
+	const bool bSocket = !P.AttachSocket.IsNone() && GetMesh()->DoesSocketExist(P.AttachSocket);
+	if (bSocket)
 	{
-		EIC->BindAction(ThrottleAction, ETriggerEvent::Triggered, this, &ACVRVehicle::Input_Throttle);
-		EIC->BindAction(ThrottleAction, ETriggerEvent::Completed, this, &ACVRVehicle::Input_Throttle);
+		// Cámara fija en el coche (capó / interior), girando con el vehículo.
+		Camera->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, P.AttachSocket);
+		Camera->bUsePawnControlRotation = false;
 	}
-	if (BrakeAction)
+	else
 	{
-		EIC->BindAction(BrakeAction, ETriggerEvent::Triggered, this, &ACVRVehicle::Input_Brake);
-		EIC->BindAction(BrakeAction, ETriggerEvent::Completed, this, &ACVRVehicle::Input_Brake);
+		Camera->AttachToComponent(CameraBoom, FAttachmentTransformRules::SnapToTargetNotIncludingScale, USpringArmComponent::SocketName);
+		Camera->bUsePawnControlRotation = false;
+		CameraBoom->TargetArmLength = P.ArmLength > 0.f ? P.ArmLength : 650.f;
+		CameraBoom->SocketOffset = P.SocketOffset;
 	}
-	if (SteerAction)
-	{
-		EIC->BindAction(SteerAction, ETriggerEvent::Triggered, this, &ACVRVehicle::Input_Steer);
-		EIC->BindAction(SteerAction, ETriggerEvent::Completed, this, &ACVRVehicle::Input_Steer);
-	}
-	if (HandbrakeAction)
-	{
-		EIC->BindAction(HandbrakeAction, ETriggerEvent::Started, this, &ACVRVehicle::Input_HandbrakeOn);
-		EIC->BindAction(HandbrakeAction, ETriggerEvent::Completed, this, &ACVRVehicle::Input_HandbrakeOff);
-	}
-	if (LookAction) EIC->BindAction(LookAction, ETriggerEvent::Triggered, this, &ACVRVehicle::Input_Look);
-	if (ExitAction) EIC->BindAction(ExitAction, ETriggerEvent::Started, this, &ACVRVehicle::Input_Exit);
-	if (SirenAction) EIC->BindAction(SirenAction, ETriggerEvent::Started, this, &ACVRVehicle::Input_Siren);
+	Camera->SetFieldOfView(P.FOV);
+}
+
+void ACVRVehicle::Server_ToggleLights_Implementation()
+{
+	if (!Driver) return;
+	bLightsOn = !bLightsOn;
+	OnRep_Lights();
+}
+
+void ACVRVehicle::OnRep_Lights()
+{
+	const float Intensity = bLightsOn ? 50000.f : 0.f; // lúmenes aprox. (unidades por defecto de UE5)
+	HeadlightLeft->SetIntensity(Intensity);
+	HeadlightRight->SetIntensity(Intensity);
+	OnLightsChanged(bLightsOn);
+}
+
+void ACVRVehicle::Server_Horn_Implementation()
+{
+	if (Driver) Multicast_Horn();
+}
+
+void ACVRVehicle::Multicast_Horn_Implementation()
+{
+	if (HornSound) UGameplayStatics::PlaySoundAtLocation(this, HornSound, GetActorLocation());
+}
+
+void ACVRVehicle::Server_ChangeSeat_Implementation()
+{
+	RequestChangeSeat(Driver);
 }
 
 // Chaos replica las entradas del conductor al servidor por sí mismo.

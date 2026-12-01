@@ -33,7 +33,7 @@ bool ACVRGarage::CanInteract(const ACVRCharacter* By) const
 
 FText ACVRGarage::GetInteractPrompt(const ACVRCharacter* By) const
 {
-	return LOCTEXT("Garage", "[E] Sacar mi vehículo");
+	return LOCTEXT("Garage", "Sacar mi vehículo");
 }
 
 void ACVRGarage::OnInteractCompleted(ACVRCharacter* By)

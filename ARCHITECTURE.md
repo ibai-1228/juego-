@@ -10,7 +10,7 @@ qué hay que crear en el editor y el estado **real** de cada fase.
    El modo de un solo jugador es esa misma máquina sin clientes remotos (`NM_Standalone`),
    así que **no hay dos versiones del código**: la individual y la multijugador son la misma.
 2. **Reglas críticas en C++ puro y probadas** (`Source/CopsVsRobbers/Rules`). No dependen de Unreal
-   y se prueban con `Tests/run_tests.sh` (también en CI). Unreal solo las envuelve.
+   (incluida la tabla de controles) y se prueban con `Tests/run_tests.sh` (también en CI). Unreal solo las envuelve.
 3. **Datos fuera del código.** Atracos, catálogo de la tienda y equilibrio en DataTables y propiedades
    `EditDefaultsOnly`. Diseño ajusta sin recompilar.
 4. **Una única fuente de verdad por dato.** El dinero vive en `UCVREconomySubsystem`; `ACVRPlayerState`
@@ -30,10 +30,11 @@ CopsVsRobbers/
 │  ├─ CopsVsRobbers.Target.cs / Editor / Server   (Server = servidor dedicado)
 │  └─ CopsVsRobbers/
 │     ├─ Rules/        C++ puro, probado: libro de cuentas, arrestos/asistencias, XP, compras
+│     ├─ Input/        UCVRInputSubsystem (controles en tiempo de ejecución, reasignables)
 │     ├─ Economy/      UCVREconomySubsystem (envuelve Rules; único que mueve dinero)
 │     ├─ Profile/      UCVRProfileSubsystem + ICVRProfileStore (SaveGame hoy, backend online mañana)
 │     ├─ Core/         GameMode, GameState, PlayerState, PlayerController, tipos y DataTables
-│     ├─ Characters/   ACVRCharacter, UCVRHealthComponent
+│     ├─ Characters/   ACVRCharacter, UCVRHealthComponent, UCVRAnimInstance
 │     ├─ Weapons/      ACVRWeapon
 │     ├─ Heists/       ACVRHeistTarget
 │     ├─ Vehicles/     ACVRVehicle (jugador + tráfico IA), ACVRTrafficLane
@@ -43,7 +44,7 @@ CopsVsRobbers/
 ```
 
 Previstas en fases siguientes (no existen aún): `UI/` (C++ base de widgets), `AI/` (policía NPC,
-semáforos), `Audio/`, `Settings/` (ajustes gráficos y remapeo), `Online/` (sesiones Steam).
+semáforos), `Audio/`, `Settings/` (ajustes gráficos), `Online/` (sesiones Steam).
 
 ## 3. Servicios y responsabilidades
 
@@ -120,9 +121,9 @@ Leyenda: ✅ hecho y probado · 🟡 código escrito, **sin compilar en Unreal**
 
 | Fase | Contenido | Estado |
 |---|---|---|
-| 1 · Proyecto y arquitectura | `.uproject`, targets (juego/editor/servidor), config, módulos, servicios, núcleo de reglas, perfiles, CI | ✅ reglas (17 pruebas) · 🟡 integración Unreal |
-| 2 · Personaje 3ª persona | Movimiento, cámara, apuntar, estados, interacción | 🟡 C++ · ⬜ AnimBP, mallas, cambio de cámara (C), remapeo |
-| 3 · Vehículos | Entrar/salir, conducir, sirena, daños, pasajeros | 🟡 C++ · ⬜ luces, cámaras, cambio de asiento, marcha atrás afinada, 9 tipos de vehículo |
+| 1 · Proyecto y arquitectura | `.uproject`, targets (juego/editor/servidor), config, módulos, servicios, núcleo de reglas, perfiles, CI | ✅ reglas · 🟡 integración Unreal |
+| 2 · Personaje 3ª persona | Movimiento, 3 cámaras (C), apuntar, E/F, controles reasignables con guardado (✅ reglas, 5 pruebas), `UCVRAnimInstance`, maniquí por defecto, mapa de pruebas por script | 🟡 C++ · ⬜ AnimBP con animaciones definitivas (`docs/ANIMATION.md`) |
+| 3 · Vehículos | Entrar/salir, conducir, derrape, sirena, luces, claxon, 4 cámaras, cambio de asiento, daños, pasajeros | 🟡 C++ · ⬜ 9 tipos de vehículo con su ajuste de Chaos, audio de motor |
 | 4 · Ciudad | Distritos, interiores, World Partition | ⬜ (trabajo de arte en el editor) |
 | 5 · Atracos | 6 establecimientos, 4 mecánicas, alarma, enfriamiento | 🟡 C++ + datos |
 | 6 · Policía y arrestos | Táser, esposar, recompensas, asistencias, alertas | ✅ reglas · 🟡 integración |
@@ -136,11 +137,10 @@ Leyenda: ✅ hecho y probado · 🟡 código escrito, **sin compilar en Unreal**
 ## 6. Qué crear dentro de Unreal (por fase)
 
 **Fase 1–2**
+* Ejecutar `Scripts/setup_sandbox.py` (DataTables + `L_Sandbox`) tras añadir el pack *Third Person*.
 * `BP_GameMode` (hijo de `CVRGameMode`): clases de personaje, `ShopTable = DT_Shop`.
-* DataTables `DT_Heists` (struct `CVRHeistDefinition`) y `DT_Shop` (`CVRShopItem`) desde los JSON.
 * `BP_Police`, `BP_Robber` (de `CVRCharacter`): malla esquelética, AnimBP, sockets `hand_r_weapon`, `holster`.
-* Enhanced Input: `IMC_OnFoot`, `IMC_Vehicle` y acciones (lista en README).
-* Mapa de pruebas `L_Sandbox` con `PlayerStart` etiquetados `Police`, `Robbers`, `Jail`, `Hospital`.
+* `ABP_CVRCharacter` reparentado a `CVRAnimInstance` (ver `docs/ANIMATION.md`). Los assets de input ya no son necesarios.
 
 **Fase 3**: `BP_Car_*` (Chaos Vehicle): sockets `seat_driver`, `seat_fp`, `seat_rl`, `seat_rr`; material con `BodyColor`.
 

@@ -5,7 +5,7 @@ Este repositorio contiene **la lógica de juego en C++ con sistemas conectados e
 personajes, animaciones, vehículos, efectos) y la interfaz se crean en el editor sobre estas clases.
 
 > **Estado:** el núcleo de reglas (economía, arrestos, asistencias, progresión, compras) está
-> **compilado y probado** (`Tests/run_tests.sh`, 17 pruebas). El código que depende de Unreal está escrito
+> **compilado y probado** (`Tests/run_tests.sh`, 22 pruebas). El código que depende de Unreal está escrito
 > para UE 5.5 pero **todavía no se ha compilado en el motor**: el primer paso es abrir el proyecto,
 > compilar y corregir lo que señale el compilador. Arquitectura completa y estado por fase en
 > [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -72,12 +72,31 @@ Elegir bando ─┬─ LADRÓN ─ atraco (fases) ─ alarma ─ ★ nivel de b�
 ## Puesta en marcha en el editor
 
 1. Clic derecho en `CopsVsRobbers.uproject` → *Generate Visual Studio project files* → compilar `Development Editor`.
-2. **Datos:** importar `Content/Data/DT_Heists.json` (estructura `CVRHeistDefinition`) y `DT_Shop.json` (`CVRShopItem`) como DataTables.
-3. **Input (Enhanced Input):** crear `IMC_OnFoot` / `IMC_Vehicle` y las acciones (`IA_Move`, `IA_Look`, `IA_Jump`, `IA_Sprint`, `IA_Interact`, `IA_Aim`, `IA_Fire`, `IA_Reload`, `IA_ToggleWeapon`, `IA_NextWeapon`, `IA_Throttle`, `IA_Brake`, `IA_Steer`, `IA_Handbrake`, `IA_Exit`, `IA_Siren`), y asignarlas en los Blueprints.
+2. **Datos:** el script `Scripts/setup_sandbox.py` (paso 3) importa `Content/Data/DT_Heists.json` y `DT_Shop.json` como DataTables.
+3. **Controles:** no hace falta crear assets de input. `UCVRInputSubsystem` crea las acciones y los
+   contextos en tiempo de ejecución con los controles por defecto, que son reasignables y se guardan:
+
+   | A pie | | Vehículo | |
+   |---|---|---|---|
+   | WASD | Moverse | W / S | Acelerar / frenar y marcha atrás |
+   | Ratón | Cámara | A / D | Girar |
+   | Shift | Correr | Espacio | Freno de mano (derrapes) |
+   | Espacio | Saltar | E | Salir |
+   | E | Interactuar / entrar en vehículo | C | Cambiar cámara (lejana, cercana, capó, interior) |
+   | F | Usar elemento (piso franco, tienda, garaje) | L | Luces |
+   | Clic izq. / der. | Disparar / apuntar | Q | Sirena (policía) |
+   | R | Recargar | H | Claxon |
+   | C | Cambiar cámara (hombro dcho./izdo., lejana) | X | Cambiar de asiento |
+   | Q | Desenfundar / enfundar | | |
+   | Rueda | Siguiente arma | | |
+   | X | Cambiar de asiento (pasajero) | | |
+
+   **Mapa de pruebas automático:** *Tools → Execute Python Script → `Scripts/setup_sandbox.py`* crea las
+   DataTables y `L_Sandbox`. Añade antes el pack *Third Person* (maniquí). Pruebas: `docs/TESTING_FASE2.md`.
 4. **Blueprints hijos:**
-   * `BP_Police` y `BP_Robber` (de `CVRCharacter`): malla, AnimBP, sockets `hand_r_weapon` y `holster`, `DefaultWeapons` (policía: táser + pistola y `StartingArmor = 50`; ladrón: pistola y `DefaultTools = [Lockpick]`).
+   * `BP_Police` y `BP_Robber` (de `CVRCharacter`): malla, AnimBP (ver `docs/ANIMATION.md`), sockets `hand_r_weapon` y `holster`, `DefaultWeapons` (policía: táser + pistola y `StartingArmor = 50`; ladrón: pistola y `DefaultTools = [Lockpick]`).
    * `BP_Weapon_*` (de `CVRWeapon`): malla con socket `Muzzle`, estadísticas, montajes y efectos.
-   * `BP_Car_*` (de `CVRVehicle`): Chaos Vehicle con sockets de asiento `seat_driver`, `seat_fp`, `seat_rl` y `seat_rr`, y un material con el parámetro `BodyColor`.
+   * `BP_Car_*` (de `CVRVehicle`): Chaos Vehicle con sockets de asiento `seat_driver`, `seat_fp`, `seat_rl` y `seat_rr`, de cámara `cam_hood` y `cam_interior`, de faros `light_fl` y `light_fr`, y un material con el parámetro `BodyColor`.
    * `BP_GameMode` (de `CVRGameMode`): asignar las clases de personaje y `ShopTable`. Las recompensas de arresto se ajustan en *Rules / Arrest*.
    * `BP_PlayerController`: implementar `ShowTeamSelectionUI`, `OnPoliceAlert`, `OnNotify` y `ShowShopUI` con widgets UMG.
 5. **Mapa:** `PlayerStart` con tag `Police`, `Robbers`, `Jail` y `Hospital`; colocar `CVRHeistTarget` (fila de la DataTable y puntos de cada fase), `CVRSafehouse`, `CVRSupplyStation` y `CVRGarage`, carriles `CVRTrafficLane` conectados, un `CVRPopulationManager` y un `NavMeshBoundsVolume`.

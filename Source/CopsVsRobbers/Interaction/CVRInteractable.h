@@ -6,6 +6,14 @@
 
 class ACVRCharacter;
 
+/** Tecla que activa la interacción: E (Interact) o F (Use). Ver CVR::FKeyBindings. */
+UENUM(BlueprintType)
+enum class ECVRInteractKey : uint8
+{
+	Interact,  // E: atracos, arrestar, reanimar, vehículos
+	Use        // F: puertas, tiendas, garajes, pisos francos
+};
+
 UINTERFACE(MinimalAPI, meta = (CannotImplementInterfaceInBlueprint))
 class UCVRInteractable : public UInterface
 {
@@ -23,7 +31,9 @@ class COPSVSROBBERS_API ICVRInteractable
 
 public:
 	virtual bool CanInteract(const ACVRCharacter* By) const = 0;
+	/** Verbo sin tecla ("Esposar"); el personaje añade la tecla asignada por el jugador. */
 	virtual FText GetInteractPrompt(const ACVRCharacter* By) const = 0;
+	virtual ECVRInteractKey GetInteractKey() const { return ECVRInteractKey::Interact; }
 	/** 0 = instantáneo. */
 	virtual float GetInteractDuration(const ACVRCharacter* By) const { return 0.f; }
 	/** Distancia máxima a la que debe mantenerse el jugador durante la interacción. */

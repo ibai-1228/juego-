@@ -106,12 +106,12 @@ FText ACVRHeistTarget::GetInteractPrompt(const ACVRCharacter* By) const
 {
 	if (State == ECVRHeistState::Available)
 	{
-		return FText::Format(LOCTEXT("Start", "[E] Atracar {0} (Dificultad {1}/5)"), Def.DisplayName, Def.Difficulty);
+		return FText::Format(LOCTEXT("Start", "Atracar {0} (dificultad {1}/5)"), Def.DisplayName, Def.Difficulty);
 	}
 	const FCVRHeistStage* Stage = GetStage();
 	if (!Stage) return FText::GetEmpty();
-	if (Stage->Type == ECVRHeistStageType::Drill && bDrillJammed) return LOCTEXT("Unjam", "Mantén [E] para reparar el taladro");
-	return FText::Format(LOCTEXT("Stage", "[E] {0}"), Stage->Objective);
+	if (Stage->Type == ECVRHeistStageType::Drill && bDrillJammed) return LOCTEXT("Unjam", "Reparar el taladro");
+	return FText::Format(LOCTEXT("Stage", "{0}"), Stage->Objective);
 }
 
 float ACVRHeistTarget::GetInteractDuration(const ACVRCharacter* By) const

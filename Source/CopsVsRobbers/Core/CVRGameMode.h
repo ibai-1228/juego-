@@ -16,7 +16,7 @@ class UDataTable;
  *   UCVREconomySubsystem (dinero)  ·  UCVRProfileSubsystem (guardado)  ·  ACVRGameState (alertas)
  * y conecta: bando ↔ spawn ↔ atracos ↔ estrellas ↔ persecución ↔ arresto ↔ cárcel/hospital ↔ progresión.
  */
-UCLASS()
+UCLASS(Config = Game)
 class COPSVSROBBERS_API ACVRGameMode : public AGameModeBase
 {
 	GENERATED_BODY()
@@ -28,6 +28,7 @@ public:
 	virtual void PostLogin(APlayerController* NewPlayer) override;
 	virtual void Logout(AController* Exiting) override;
 	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
+	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal = TEXT("")) override;
 	virtual UClass* GetDefaultPawnClassForController_Implementation(AController* InController) override;
 	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -78,6 +79,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Rules|Arrest", meta = (ClampMin = "0", ClampMax = "1")) float AssistLootBonus = 0.1f;
 	UPROPERTY(EditDefaultsOnly, Category = "Rules|Arrest") float MinAssistScore = 10.f;
 
+	/**
+	 * Pruebas: equipo asignado automáticamente al entrar (DefaultGame.ini). Con None se muestra el
+	 * menú de selección. También se puede pedir por URL: "open 127.0.0.1?Team=Police".
+	 */
+	UPROPERTY(Config, EditDefaultsOnly, Category = "Rules|Teams") ECVRTeam AutoAssignTeam = ECVRTeam::None;
+
 	/** Minutos de juego por segundo real (2 = un día cada 12 min). */
 	UPROPERTY(EditDefaultsOnly, Category = "World") float GameMinutesPerSecond = 2.f;
 
@@ -88,5 +95,6 @@ private:
 	void UpdatePursuits();
 
 	TMap<TWeakObjectPtr<AController>, FName> PendingSpawnTag;
+	TMap<TWeakObjectPtr<AController>, ECVRTeam> RequestedTeam;
 	float PursuitTimerAccum = 0.f;
 };

@@ -13,6 +13,7 @@
 #include "Engine/GameInstance.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
+#include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 
 #define LOCTEXT_NAMESPACE "CVRGameMode"
@@ -76,6 +77,7 @@ void ACVRGameMode::Logout(AController* Exiting)
 		Economy()->CloseAccount(PS);
 	}
 	PendingSpawnTag.Remove(Exiting);
+	RequestedTeam.Remove(Exiting);
 	Super::Logout(Exiting);
 }
 
@@ -88,6 +90,20 @@ void ACVRGameMode::SaveProfile(ACVRPlayerState* PS) const
 
 // ------------------------------------------------------------ equipos y spawn
 
+FString ACVRGameMode::InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal)
+{
+	const FString Team = UGameplayStatics::ParseOption(Options, TEXT("Team"));
+	if (Team.Equals(TEXT("Police"), ESearchCase::IgnoreCase) || Team.Equals(TEXT("Policia"), ESearchCase::IgnoreCase))
+	{
+		RequestedTeam.Add(NewPlayerController, ECVRTeam::Police);
+	}
+	else if (Team.Equals(TEXT("Robbers"), ESearchCase::IgnoreCase) || Team.Equals(TEXT("Ladrones"), ESearchCase::IgnoreCase))
+	{
+		RequestedTeam.Add(NewPlayerController, ECVRTeam::Robbers);
+	}
+	return Super::InitNewPlayer(NewPlayerController, UniqueId, Options, Portal);
+}
+
 void ACVRGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer)
 {
 	const ACVRPlayerState* PS = NewPlayer->GetPlayerState<ACVRPlayerState>();
@@ -96,7 +112,15 @@ void ACVRGameMode::HandleStartingNewPlayer_Implementation(APlayerController* New
 		Super::HandleStartingNewPlayer_Implementation(NewPlayer);
 		return;
 	}
-	if (ACVRPlayerController* PC = Cast<ACVRPlayerController>(NewPlayer)) PC->Client_ShowTeamSelection();
+	ACVRPlayerController* PC = Cast<ACVRPlayerController>(NewPlayer);
+	if (!PC) return;
+
+	ECVRTeam Wanted = AutoAssignTeam;
+	if (const ECVRTeam* FromUrl = RequestedTeam.Find(NewPlayer)) Wanted = *FromUrl;
+	RequestedTeam.Remove(NewPlayer);
+
+	if (Wanted != ECVRTeam::None) HandleTeamSelection(PC, Wanted);
+	else PC->Client_ShowTeamSelection();
 }
 
 void ACVRGameMode::HandleTeamSelection(ACVRPlayerController* PC, ECVRTeam Team)

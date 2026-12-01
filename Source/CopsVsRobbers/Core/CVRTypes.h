@@ -117,6 +117,27 @@ struct FCVRHeistDefinition : public FTableRowBase
 	int32 XPReward = 100;
 };
 
+/** Posición de cámara seleccionable con la tecla Cámara (C). */
+USTRUCT(BlueprintType)
+struct FCVRCameraPreset
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText Name;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ArmLength = 300.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FVector SocketOffset = FVector(0.f, 60.f, 60.f);
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float FOV = 90.f;
+	/** Si se indica y existe en la malla, la cámara se fija a ese socket (capó, interior). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName AttachSocket = NAME_None;
+
+	static FCVRCameraPreset Make(const FText& InName, float InArm, const FVector& InOffset, float InFOV, FName InSocket = NAME_None)
+	{
+		FCVRCameraPreset P;
+		P.Name = InName; P.ArmLength = InArm; P.SocketOffset = InOffset; P.FOV = InFOV; P.AttachSocket = InSocket;
+		return P;
+	}
+};
+
 /** Aviso para los policías (radio / mapa). */
 USTRUCT(BlueprintType)
 struct FCVRPoliceAlert

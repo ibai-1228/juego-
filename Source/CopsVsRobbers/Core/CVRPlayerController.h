@@ -18,6 +18,10 @@ public:
 	UFUNCTION(BlueprintCallable, Server, Reliable)
 	void Server_BuyItem(FName ItemId);
 
+	/** Consola: "CVR_Equipo Policia" / "CVR_Equipo Ladrones". */
+	UFUNCTION(Exec)
+	void CVR_Equipo(const FString& Team);
+
 	UFUNCTION(Client, Reliable)
 	void Client_ShowTeamSelection();
 

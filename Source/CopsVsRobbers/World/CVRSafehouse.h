@@ -23,6 +23,7 @@ public:
 	virtual FText GetInteractPrompt(const ACVRCharacter* By) const override;
 	virtual float GetInteractDuration(const ACVRCharacter* By) const override { return 2.f; }
 	virtual void OnInteractCompleted(ACVRCharacter* By) override;
+	virtual ECVRInteractKey GetInteractKey() const override { return ECVRInteractKey::Use; }
 
 protected:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UBoxComponent> InteractBox;

@@ -9,7 +9,8 @@
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "EnhancedInputComponent.h"
-#include "EnhancedInputSubsystems.h"
+#include "Input/CVRInputSubsystem.h"
+#include "InputAction.h"
 #include "Engine/DamageEvents.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -35,9 +36,18 @@ ACVRCharacter::ACVRCharacter()
 	Move->AirControl = 0.25f;
 	Move->NavAgentProps.bCanCrouch = true;
 
+	// Malla orientada como el maniquí estándar de UE5 (mira a +X, pies en la base de la cápsula).
+	GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -96.f), FRotator(0.f, -90.f, 0.f));
+	FallbackMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny.SKM_Manny")));
+	FallbackAnimClass = TSoftClassPtr<UAnimInstance>(FSoftObjectPath(TEXT("/Game/Characters/Mannequins/Animations/ABP_Manny.ABP_Manny_C")));
+
+	CameraPresets.Add(FCVRCameraPreset::Make(NSLOCTEXT("CVRCamera", "ShoulderR", "Hombro derecho"), 300.f, FVector(0.f, 60.f, 60.f), 90.f));
+	CameraPresets.Add(FCVRCameraPreset::Make(NSLOCTEXT("CVRCamera", "ShoulderL", "Hombro izquierdo"), 300.f, FVector(0.f, -60.f, 60.f), 90.f));
+	CameraPresets.Add(FCVRCameraPreset::Make(NSLOCTEXT("CVRCamera", "Far", "Lejana"), 480.f, FVector(0.f, 0.f, 90.f), 85.f));
+
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(RootComponent);
-	CameraBoom->TargetArmLength = DefaultArmLength;
+	CameraBoom->TargetArmLength = 300.f;
 	CameraBoom->SocketOffset = FVector(0.f, 60.f, 60.f); // cámara sobre el hombro
 	CameraBoom->bUsePawnControlRotation = true;
 	CameraBoom->bEnableCameraLag = true;
@@ -69,6 +79,20 @@ void ACVRCharacter::BeginPlay()
 	Health->OnHealthDepleted.AddDynamic(this, &ACVRCharacter::OnHealthDepletedCallback);
 	Health->SetArmor(StartingArmor);
 	UpdateMovementSpeed();
+	ApplyFallbackAppearance();
+}
+
+void ACVRCharacter::ApplyFallbackAppearance()
+{
+	USkeletalMeshComponent* M = GetMesh();
+	if (!M->GetSkeletalMeshAsset() && !FallbackMesh.IsNull())
+	{
+		if (USkeletalMesh* SK = FallbackMesh.LoadSynchronous()) M->SetSkeletalMeshAsset(SK);
+	}
+	if (!M->GetAnimClass() && !FallbackAnimClass.IsNull())
+	{
+		if (UClass* AC = FallbackAnimClass.LoadSynchronous()) M->SetAnimInstanceClass(AC);
+	}
 }
 
 void ACVRCharacter::PossessedBy(AController* NewController)
@@ -138,54 +162,46 @@ ECVRTeam ACVRCharacter::GetTeam() const
 
 // ---------------------------------------------------------------- Input
 
+static UCVRInputSubsystem* InputSubsystemOf(const APawn* Pawn)
+{
+	const APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	const ULocalPlayer* LP = PC ? PC->GetLocalPlayer() : nullptr;
+	return LP ? LP->GetSubsystem<UCVRInputSubsystem>() : nullptr;
+}
+
 void ACVRCharacter::PawnClientRestart()
 {
 	Super::PawnClientRestart();
-	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
-	{
-		if (auto* Sub = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
-		{
-			Sub->ClearAllMappings();
-			if (DefaultMapping) Sub->AddMappingContext(DefaultMapping, 0);
-		}
-	}
+	if (UCVRInputSubsystem* In = InputSubsystemOf(this)) In->ActivateContext(ECVRInputContext::OnFoot);
 }
 
 void ACVRCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
 	UEnhancedInputComponent* EIC = CastChecked<UEnhancedInputComponent>(PlayerInputComponent);
+	UCVRInputSubsystem* In = InputSubsystemOf(this);
+	if (!In) return;
 
-	if (MoveAction) EIC->BindAction(MoveAction, ETriggerEvent::Triggered, this, &ACVRCharacter::Input_Move);
-	if (LookAction) EIC->BindAction(LookAction, ETriggerEvent::Triggered, this, &ACVRCharacter::Input_Look);
-	if (JumpAction)
-	{
-		EIC->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
-		EIC->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
-	}
-	if (SprintAction)
-	{
-		EIC->BindAction(SprintAction, ETriggerEvent::Started, this, &ACVRCharacter::Input_SprintStart);
-		EIC->BindAction(SprintAction, ETriggerEvent::Completed, this, &ACVRCharacter::Input_SprintStop);
-	}
-	if (InteractAction)
-	{
-		EIC->BindAction(InteractAction, ETriggerEvent::Started, this, &ACVRCharacter::Input_InteractStart);
-		EIC->BindAction(InteractAction, ETriggerEvent::Completed, this, &ACVRCharacter::Input_InteractStop);
-	}
-	if (AimAction)
-	{
-		EIC->BindAction(AimAction, ETriggerEvent::Started, this, &ACVRCharacter::Input_AimStart);
-		EIC->BindAction(AimAction, ETriggerEvent::Completed, this, &ACVRCharacter::Input_AimStop);
-	}
-	if (FireAction)
-	{
-		EIC->BindAction(FireAction, ETriggerEvent::Started, this, &ACVRCharacter::Input_FireStart);
-		EIC->BindAction(FireAction, ETriggerEvent::Completed, this, &ACVRCharacter::Input_FireStop);
-	}
-	if (ReloadAction) EIC->BindAction(ReloadAction, ETriggerEvent::Started, this, &ACVRCharacter::Input_Reload);
-	if (ToggleWeaponAction) EIC->BindAction(ToggleWeaponAction, ETriggerEvent::Started, this, &ACVRCharacter::Input_ToggleWeapon);
-	if (NextWeaponAction) EIC->BindAction(NextWeaponAction, ETriggerEvent::Started, this, &ACVRCharacter::Input_NextWeapon);
+	using E = ETriggerEvent;
+	EIC->BindAction(In->GetAction("Move"), E::Triggered, this, &ACVRCharacter::Input_Move);
+	EIC->BindAction(In->GetAction("Look"), E::Triggered, this, &ACVRCharacter::Input_Look);
+	EIC->BindAction(In->GetAction("Jump"), E::Started, this, &ACharacter::Jump);
+	EIC->BindAction(In->GetAction("Jump"), E::Completed, this, &ACharacter::StopJumping);
+	EIC->BindAction(In->GetAction("Sprint"), E::Started, this, &ACVRCharacter::Input_SprintStart);
+	EIC->BindAction(In->GetAction("Sprint"), E::Completed, this, &ACVRCharacter::Input_SprintStop);
+	EIC->BindAction(In->GetAction("Interact"), E::Started, this, &ACVRCharacter::Input_InteractStart);
+	EIC->BindAction(In->GetAction("Interact"), E::Completed, this, &ACVRCharacter::Input_InteractStop);
+	EIC->BindAction(In->GetAction("Use"), E::Started, this, &ACVRCharacter::Input_UseStart);
+	EIC->BindAction(In->GetAction("Use"), E::Completed, this, &ACVRCharacter::Input_InteractStop);
+	EIC->BindAction(In->GetAction("Aim"), E::Started, this, &ACVRCharacter::Input_AimStart);
+	EIC->BindAction(In->GetAction("Aim"), E::Completed, this, &ACVRCharacter::Input_AimStop);
+	EIC->BindAction(In->GetAction("Fire"), E::Started, this, &ACVRCharacter::Input_FireStart);
+	EIC->BindAction(In->GetAction("Fire"), E::Completed, this, &ACVRCharacter::Input_FireStop);
+	EIC->BindAction(In->GetAction("Reload"), E::Started, this, &ACVRCharacter::Input_Reload);
+	EIC->BindAction(In->GetAction("Camera"), E::Started, this, &ACVRCharacter::Input_Camera);
+	EIC->BindAction(In->GetAction("ToggleWeapon"), E::Started, this, &ACVRCharacter::Input_ToggleWeapon);
+	EIC->BindAction(In->GetAction("NextWeapon"), E::Started, this, &ACVRCharacter::Input_NextWeapon);
+	EIC->BindAction(In->GetAction("ChangeSeat"), E::Started, this, &ACVRCharacter::Input_ChangeSeat);
 }
 
 void ACVRCharacter::Input_Move(const FInputActionValue& V)
@@ -259,7 +275,33 @@ void ACVRCharacter::Input_InteractStart()
 {
 	if (IsIncapacitated()) return;
 	if (CurrentVehicle) { Server_ExitVehicle(); return; } // pasajero bajándose
-	if (FocusedInteractable.IsValid()) Server_BeginInteract(FocusedInteractable.Get());
+	TryBeginInteract(ECVRInteractKey::Interact);
+}
+
+void ACVRCharacter::Input_UseStart()
+{
+	if (!IsIncapacitated() && !CurrentVehicle) TryBeginInteract(ECVRInteractKey::Use);
+}
+
+void ACVRCharacter::TryBeginInteract(ECVRInteractKey Key)
+{
+	const ICVRInteractable* I = Cast<ICVRInteractable>(FocusedInteractable.Get());
+	if (I && I->GetInteractKey() == Key) Server_BeginInteract(FocusedInteractable.Get());
+}
+
+void ACVRCharacter::Input_Camera()
+{
+	if (CameraPresets.Num() > 0) CameraPresetIndex = (CameraPresetIndex + 1) % CameraPresets.Num();
+}
+
+void ACVRCharacter::Input_ChangeSeat()
+{
+	if (CurrentVehicle) Server_ChangeSeat();
+}
+
+void ACVRCharacter::Server_ChangeSeat_Implementation()
+{
+	if (CurrentVehicle) CurrentVehicle->RequestChangeSeat(this);
 }
 
 void ACVRCharacter::Input_InteractStop()
@@ -363,12 +405,33 @@ void ACVRCharacter::Tick(float DeltaSeconds)
 
 	if (IsLocallyControlled())
 	{
-		const float Alpha = FMath::Clamp(DeltaSeconds * 12.f, 0.f, 1.f);
-		CameraBoom->TargetArmLength = FMath::Lerp(CameraBoom->TargetArmLength, bAiming ? AimArmLength : DefaultArmLength, Alpha);
-		FollowCamera->SetFieldOfView(FMath::Lerp(FollowCamera->FieldOfView, bAiming ? AimFOV : DefaultFOV, Alpha));
+		UpdateCamera(DeltaSeconds);
 		UpdateInteractFocus();
+
+		// Como pasajero se mira desde la cámara del vehículo; al bajar, vuelve la propia.
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			AActor* Wanted = CurrentVehicle ? static_cast<AActor*>(CurrentVehicle.Get()) : static_cast<AActor*>(this);
+			if (PC->GetViewTarget() != Wanted) PC->SetViewTargetWithBlend(Wanted, 0.35f);
+		}
 	}
 	if (HasAuthority()) TickServerInteraction(DeltaSeconds);
+}
+
+void ACVRCharacter::UpdateCamera(float DeltaSeconds)
+{
+	if (CameraPresets.Num() == 0) return;
+	const FCVRCameraPreset& P = CameraPresets[FMath::Clamp(CameraPresetIndex, 0, CameraPresets.Num() - 1)];
+	const float Alpha = FMath::Clamp(DeltaSeconds * 10.f, 0.f, 1.f);
+
+	// Al apuntar se acerca la cámara manteniendo el hombro elegido.
+	const float TargetArm = bAiming ? AimArmLength : P.ArmLength;
+	FVector TargetOffset = P.SocketOffset;
+	if (bAiming) TargetOffset.Y = (P.SocketOffset.Y < 0.f ? -1.f : 1.f) * 55.f;
+
+	CameraBoom->TargetArmLength = FMath::Lerp(CameraBoom->TargetArmLength, TargetArm, Alpha);
+	CameraBoom->SocketOffset = FMath::Lerp(CameraBoom->SocketOffset, TargetOffset, Alpha);
+	FollowCamera->SetFieldOfView(FMath::Lerp(FollowCamera->FieldOfView, bAiming ? AimFOV : P.FOV, Alpha));
 }
 
 void ACVRCharacter::GetAimPoint(FVector& OutStart, FVector& OutDir) const
@@ -419,8 +482,20 @@ void ACVRCharacter::UpdateInteractFocus()
 	{
 		FocusedInteractable = NewFocus;
 		const ICVRInteractable* I = Cast<ICVRInteractable>(NewFocus);
-		OnInteractFocusChanged(NewFocus, I ? I->GetInteractPrompt(this) : FText::GetEmpty());
+		OnInteractFocusChanged(NewFocus, I ? BuildPrompt(I) : FText::GetEmpty());
 	}
+}
+
+FText ACVRCharacter::BuildPrompt(const ICVRInteractable* I) const
+{
+	FText KeyName = FText::FromString(I->GetInteractKey() == ECVRInteractKey::Use ? TEXT("F") : TEXT("E"));
+	if (const UCVRInputSubsystem* In = InputSubsystemOf(this))
+	{
+		KeyName = In->GetKeyFor(I->GetInteractKey() == ECVRInteractKey::Use ? FName("OnFoot.Use") : FName("OnFoot.Interact")).GetDisplayName();
+	}
+	return I->GetInteractDuration(this) > 0.f
+		? FText::Format(LOCTEXT("PromptHold", "Mantén [{0}]  {1}"), KeyName, I->GetInteractPrompt(this))
+		: FText::Format(LOCTEXT("PromptPress", "[{0}]  {1}"), KeyName, I->GetInteractPrompt(this));
 }
 
 void ACVRCharacter::Server_BeginInteract_Implementation(AActor* Target)
@@ -627,8 +702,8 @@ bool ACVRCharacter::CanInteract(const ACVRCharacter* By) const
 FText ACVRCharacter::GetInteractPrompt(const ACVRCharacter* By) const
 {
 	return By && By->GetTeam() == GetTeam()
-		? LOCTEXT("Revive", "Mantén [E] para reanimar")
-		: LOCTEXT("Arrest", "Mantén [E] para esposar");
+		? LOCTEXT("Revive", "Reanimar")
+		: LOCTEXT("Arrest", "Esposar");
 }
 
 float ACVRCharacter::GetInteractDuration(const ACVRCharacter* By) const

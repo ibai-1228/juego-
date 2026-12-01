@@ -26,7 +26,7 @@ bool ACVRSupplyStation::CanInteract(const ACVRCharacter* By) const
 
 FText ACVRSupplyStation::GetInteractPrompt(const ACVRCharacter* By) const
 {
-	return bOpensShop ? LOCTEXT("Shop", "[E] Armería / Tienda") : LOCTEXT("Ammo", "[E] Recoger munición");
+	return bOpensShop ? LOCTEXT("Shop", "Armería / Tienda") : LOCTEXT("Ammo", "Recoger munición");
 }
 
 void ACVRSupplyStation::OnInteractCompleted(ACVRCharacter* By)

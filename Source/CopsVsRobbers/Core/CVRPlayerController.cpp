@@ -40,3 +40,9 @@ void ACVRPlayerController::Client_OpenShop_Implementation()
 	SetInputMode(FInputModeGameAndUI());
 	ShowShopUI();
 }
+
+void ACVRPlayerController::CVR_Equipo(const FString& Team)
+{
+	if (Team.StartsWith(TEXT("Pol"), ESearchCase::IgnoreCase)) Server_SelectTeam(ECVRTeam::Police);
+	else if (Team.StartsWith(TEXT("Lad"), ESearchCase::IgnoreCase) || Team.StartsWith(TEXT("Rob"), ESearchCase::IgnoreCase)) Server_SelectTeam(ECVRTeam::Robbers);
+}

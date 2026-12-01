@@ -20,6 +20,7 @@ public:
 	virtual bool CanInteract(const ACVRCharacter* By) const override;
 	virtual FText GetInteractPrompt(const ACVRCharacter* By) const override;
 	virtual void OnInteractCompleted(ACVRCharacter* By) override;
+	virtual ECVRInteractKey GetInteractKey() const override { return ECVRInteractKey::Use; }
 
 protected:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UBoxComponent> InteractBox;

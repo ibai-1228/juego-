@@ -3,6 +3,7 @@
 #include "../Source/CopsVsRobbers/Rules/CVREconomyLedger.h"
 #include "../Source/CopsVsRobbers/Rules/CVRArrestRules.h"
 #include "../Source/CopsVsRobbers/Rules/CVRProgressionRules.h"
+#include "../Source/CopsVsRobbers/Rules/CVRKeyBindings.h"
 #include <cstdio>
 #include <functional>
 #include <numeric>
@@ -263,6 +264,82 @@ TEST(Requisitos_de_compra)
 	B.Bank = 5000; B.bAlreadyOwned = true; CHECK(CheckPurchase(Item, B) == EPurchaseResult::AlreadyOwned);
 	B.bAlreadyOwned = false; Item.bHasPrerequisite = true; CHECK(CheckPurchase(Item, B) == EPurchaseResult::MissingPrerequisite);
 	Item.bOwnsPrerequisite = true; CHECK(CheckPurchase(Item, B) == EPurchaseResult::Ok);
+}
+
+// ------------------------------------------------------------------ Controles
+
+TEST(Controles_por_defecto_segun_diseno)
+{
+	FKeyBindings B = FKeyBindings::Defaults();
+	CHECK(B.IsValid());
+	CHECK(B.KeyFor("OnFoot.MoveForward") == "W");
+	CHECK(B.KeyFor("OnFoot.Interact") == "E");
+	CHECK(B.KeyFor("OnFoot.Use") == "F");
+	CHECK(B.KeyFor("OnFoot.Sprint") == "LeftShift");
+	CHECK(B.KeyFor("OnFoot.Jump") == "SpaceBar");
+	CHECK(B.KeyFor("OnFoot.Camera") == "C");
+	CHECK(B.KeyFor("OnFoot.Reload") == "R");
+	CHECK(B.KeyFor("OnFoot.Fire") == "LeftMouseButton");
+	CHECK(B.KeyFor("OnFoot.Aim") == "RightMouseButton");
+	CHECK(B.KeyFor("Vehicle.Exit") == "E");   // misma tecla, otro contexto: permitido
+	CHECK(B.Serialize().empty());
+}
+
+TEST(Reasignar_con_conflicto_intercambia)
+{
+	FKeyBindings B = FKeyBindings::Defaults();
+	FRebindResult R = B.Rebind("OnFoot.Jump", "C");
+	CHECK(R.Ok());
+	CHECK(R.SwappedAction == "OnFoot.Camera");
+	CHECK(B.KeyFor("OnFoot.Jump") == "C");
+	CHECK(B.KeyFor("OnFoot.Camera") == "SpaceBar");
+	CHECK(B.KeyFor("Vehicle.Camera") == "C");  // el otro contexto no cambia
+	CHECK(B.IsValid());
+}
+
+TEST(Reasignar_rechaza_errores)
+{
+	FKeyBindings B = FKeyBindings::Defaults();
+	CHECK(B.Rebind("OnFoot.Volar", "V").Error == ERebindError::UnknownAction);
+	CHECK(B.Rebind("OnFoot.Jump", "").Error == ERebindError::EmptyKey);
+	CHECK(B.Rebind("OnFoot.Jump", "Escape").Error == ERebindError::ReservedKey);
+	CHECK(B.KeyFor("OnFoot.Jump") == "SpaceBar");
+	CHECK(B.Rebind("OnFoot.Jump", "SpaceBar").Ok());  // misma tecla: sin cambios
+}
+
+TEST(Guardar_y_cargar_controles)
+{
+	FKeyBindings B = FKeyBindings::Defaults();
+	B.Rebind("OnFoot.Sprint", "LeftControl");
+	B.Rebind("Vehicle.Handbrake", "LeftShift");
+	const std::string Saved = B.Serialize();
+	FKeyBindings C = FKeyBindings::Defaults();
+	CHECK(C.Deserialize(Saved));
+	CHECK(C.KeyFor("OnFoot.Sprint") == "LeftControl");
+	CHECK(C.KeyFor("Vehicle.Handbrake") == "LeftShift");
+	CHECK(C.Serialize() == Saved);
+	// Basura y acciones desconocidas se ignoran.
+	CHECK(C.Deserialize("sin_igual;Desconocida=K;;OnFoot.Reload=T"));
+	CHECK(C.KeyFor("OnFoot.Reload") == "T");
+	CHECK(C.KeyFor("OnFoot.Sprint") == "LeftShift");
+	// Archivo con conflictos → valores por defecto.
+	CHECK(!C.Deserialize("OnFoot.Jump=W"));
+	CHECK(C.KeyFor("OnFoot.Jump") == "SpaceBar");
+	CHECK(C.IsValid());
+}
+
+TEST(Restablecer_controles)
+{
+	FKeyBindings B = FKeyBindings::Defaults();
+	B.Rebind("OnFoot.Jump", "C");
+	B.ResetAction("OnFoot.Jump");          // vuelve a SpaceBar e intercambia de nuevo con Camera
+	CHECK(B.KeyFor("OnFoot.Jump") == "SpaceBar");
+	CHECK(B.KeyFor("OnFoot.Camera") == "C");
+	B.Rebind("OnFoot.Reload", "T");
+	B.ResetToDefaults();
+	CHECK(B.Serialize().empty());
+	FInputPreferences P; P.MouseSensitivity = 50.f;
+	CHECK(FKeyBindings::ClampPreferences(P).MouseSensitivity == 5.0f);
 }
 
 int main()

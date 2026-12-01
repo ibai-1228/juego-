@@ -9,8 +9,6 @@
 
 class UCameraComponent;
 class USpringArmComponent;
-class UInputAction;
-class UInputMappingContext;
 class UCVRHealthComponent;
 class ACVRWeapon;
 class ACVRVehicle;
@@ -55,6 +53,8 @@ public:
 	UFUNCTION(BlueprintPure) ECVRCharacterState GetCharacterState() const { return CharState; }
 	UFUNCTION(BlueprintPure) bool IsIncapacitated() const { return CharState != ECVRCharacterState::Normal; }
 	UFUNCTION(BlueprintPure) bool IsAiming() const { return bAiming; }
+	UFUNCTION(BlueprintPure) bool IsSprinting() const { return bSprinting; }
+	UFUNCTION(BlueprintPure) int32 GetCameraPresetIndex() const { return CameraPresetIndex; }
 	UFUNCTION(BlueprintPure) bool IsWeaponDrawn() const { return bWeaponDrawn; }
 	UFUNCTION(BlueprintPure) ACVRWeapon* GetCurrentWeapon() const { return CurrentWeapon; }
 	UFUNCTION(BlueprintPure) float GetInteractProgress() const { return InteractProgress; }
@@ -95,27 +95,18 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UCameraComponent> FollowCamera;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UCVRHealthComponent> Health;
 
-	// Input
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputMappingContext> DefaultMapping;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> MoveAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> LookAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> JumpAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> SprintAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> InteractAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> AimAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> FireAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> ReloadAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> ToggleWeaponAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> NextWeaponAction;
-
 	// Ajustes
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float WalkSpeed = 350.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintSpeed = 650.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float AimSpeed = 250.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float DefaultArmLength = 300.f;
+	/** Cámaras que se alternan con C. La 0 es la inicial. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera") TArray<FCVRCameraPreset> CameraPresets;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float AimArmLength = 140.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float DefaultFOV = 90.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float AimFOV = 65.f;
+
+	/** Si el Blueprint no asigna malla/animación, se usan las del maniquí de Epic (plantilla Third Person). */
+	UPROPERTY(EditDefaultsOnly, Category = "Appearance") TSoftObjectPtr<USkeletalMesh> FallbackMesh;
+	UPROPERTY(EditDefaultsOnly, Category = "Appearance") TSoftClassPtr<UAnimInstance> FallbackAnimClass;
 	UPROPERTY(EditDefaultsOnly, Category = "Combat") float BleedOutTime = 45.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Combat") float ArrestTime = 3.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Combat") float ReviveTime = 5.f;
@@ -163,6 +154,11 @@ protected:
 	void Input_Reload();
 	void Input_ToggleWeapon();
 	void Input_NextWeapon();
+	void Input_UseStart();
+	void Input_Camera();
+	void Input_ChangeSeat();
+	/** E y F comparten lógica: solo actúan si el objeto enfocado usa esa tecla. */
+	void TryBeginInteract(ECVRInteractKey Key);
 
 	// RPCs
 	UFUNCTION(Server, Reliable) void Server_SetSprinting(bool bNew);
@@ -172,10 +168,15 @@ protected:
 	UFUNCTION(Server, Reliable) void Server_BeginInteract(AActor* Target);
 	UFUNCTION(Server, Reliable) void Server_EndInteract();
 	UFUNCTION(Server, Reliable) void Server_ExitVehicle();
+	UFUNCTION(Server, Reliable) void Server_ChangeSeat();
 	UFUNCTION(NetMulticast, Unreliable) void Multicast_PlayMontage(UAnimMontage* Montage);
 
 private:
 	void UpdateMovementSpeed();
+	void UpdateCamera(float DeltaSeconds);
+	void ApplyFallbackAppearance();
+	FText BuildPrompt(const ICVRInteractable* I) const;
+	int32 CameraPresetIndex = 0;
 	void UpdateInteractFocus();
 	void TickServerInteraction(float DeltaSeconds);
 	void CancelInteraction();

@@ -27,7 +27,7 @@ FText ACVRSafehouse::GetInteractPrompt(const ACVRCharacter* By) const
 {
 	const ACVRPlayerState* PS = By ? By->GetPlayerState<ACVRPlayerState>() : nullptr;
 	if (PS && PS->GetWantedLevel() > 0) return LOCTEXT("Hot", "Te están buscando: pierde a la policía primero");
-	return LOCTEXT("Deposit", "Mantén [E] para blanquear el botín");
+	return LOCTEXT("Deposit", "Blanquear el botín");
 }
 
 void ACVRSafehouse::OnInteractCompleted(ACVRCharacter* By)

@@ -9,8 +9,8 @@
 
 class UCameraComponent;
 class USpringArmComponent;
-class UInputAction;
-class UInputMappingContext;
+class USpotLightComponent;
+class USoundBase;
 class UCVRHealthComponent;
 class ACVRCharacter;
 class ACVRTrafficLane;
@@ -65,6 +65,8 @@ public:
 	void EjectAll();
 	/** Un pasajero (o el conductor) pide bajarse. */
 	void RequestExit(ACVRCharacter* C);
+	/** Conductor → primer asiento libre de pasajero; pasajero → volante si está libre. */
+	void RequestChangeSeat(ACVRCharacter* C);
 
 	/** Equipo que puede usarlo sin forzarlo. None = cualquiera. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vehicle") ECVRTeam OwnerTeam = ECVRTeam::None;
@@ -79,14 +81,12 @@ protected:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UCVRHealthComponent> Health;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputMappingContext> VehicleMapping;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> ThrottleAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> BrakeAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> SteerAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> HandbrakeAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> LookAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> ExitAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> SirenAction;
+	/** Cámaras que se alternan con C (persecución lejana/cercana, capó, interior). */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera") TArray<FCVRCameraPreset> CameraPresets;
+
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USpotLightComponent> HeadlightLeft;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USpotLightComponent> HeadlightRight;
+	UPROPERTY(EditDefaultsOnly, Category = "Audio") TObjectPtr<USoundBase> HornSound;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Damage") float CollisionDamageScale = 0.00004f;
 	UPROPERTY(EditDefaultsOnly, Category = "Damage") float MinImpulseForDamage = 150000.f;
@@ -96,17 +96,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "AI") float AILookAhead = 900.f;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Siren, BlueprintReadOnly) bool bSirenOn = false;
+	UPROPERTY(ReplicatedUsing = OnRep_Lights, BlueprintReadOnly) bool bLightsOn = false;
 	UPROPERTY(ReplicatedUsing = OnRep_Wrecked, BlueprintReadOnly) bool bWrecked = false;
 	UPROPERTY(ReplicatedUsing = OnRep_Look, BlueprintReadOnly) FCVRVehicleLook Look;
 	UPROPERTY(Replicated, BlueprintReadOnly) TObjectPtr<ACVRCharacter> Driver;
 	UPROPERTY(Replicated, BlueprintReadOnly) TArray<TObjectPtr<ACVRCharacter>> Passengers;
 
 	UFUNCTION() void OnRep_Siren();
+	UFUNCTION() void OnRep_Lights();
 	UFUNCTION() void OnRep_Wrecked();
 	UFUNCTION() void OnRep_Look();
 
 	/** BP: luces y sonido de sirena. */
 	UFUNCTION(BlueprintImplementableEvent) void OnSirenChanged(bool bOn);
+	/** BP: luces traseras / material emisivo (los faros delanteros ya los enciende C++). */
+	UFUNCTION(BlueprintImplementableEvent) void OnLightsChanged(bool bOn);
 	/** BP: deformación / decals / humo según el porcentaje de vida y el punto de impacto. */
 	UFUNCTION(BlueprintImplementableEvent) void OnVehicleDamaged(float HealthPercent, FVector ImpactPoint);
 	UFUNCTION(BlueprintImplementableEvent) void OnVehicleWrecked();
@@ -122,9 +126,19 @@ protected:
 	void Input_Look(const FInputActionValue& V);
 	void Input_Exit();
 	void Input_Siren();
+	void Input_Lights();
+	void Input_Horn();
+	void Input_Camera();
+	void Input_ChangeSeat();
+	void ApplyCameraPreset();
+	int32 CameraPresetIndex = 0;
 
 	UFUNCTION(Server, Reliable) void Server_Exit();
 	UFUNCTION(Server, Reliable) void Server_ToggleSiren();
+	UFUNCTION(Server, Reliable) void Server_ToggleLights();
+	UFUNCTION(Server, Unreliable) void Server_Horn();
+	UFUNCTION(NetMulticast, Unreliable) void Multicast_Horn();
+	UFUNCTION(Server, Reliable) void Server_ChangeSeat();
 
 	UFUNCTION() void OnMeshHit(UPrimitiveComponent* HitComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
 	UFUNCTION() void OnHealthDepleted(AController* Instigator);
@@ -132,6 +146,7 @@ protected:
 private:
 	void SeatCharacter(ACVRCharacter* C, int32 SeatIndex);
 	void UnseatCharacter(ACVRCharacter* C);
+	void ReseatPassengers();
 	FVector FindExitLocation(int32 SeatIndex) const;
 	void TickAIDriving(float DeltaSeconds);
 
