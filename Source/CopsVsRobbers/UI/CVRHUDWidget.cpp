@@ -106,7 +106,7 @@ TSharedRef<SWidget> UCVRHUDWidget::RebuildWidget()
 
 void UCVRHUDWidget::AddNotification(const FText& Message, bool bPoliceRadio)
 {
-	Notes.Add({ Message, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f, bPoliceRadio });
+	Notes.Add({ Message, GetWorld() ? float(GetWorld()->GetTimeSeconds()) : 0.f, bPoliceRadio });
 	if (Notes.Num() > 6) Notes.RemoveAt(0);
 	bNotesDirty = true;
 }

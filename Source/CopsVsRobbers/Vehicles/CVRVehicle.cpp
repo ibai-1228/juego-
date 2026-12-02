@@ -1,4 +1,5 @@
 ﻿#include "Vehicles/CVRVehicle.h"
+#include "GameFramework/PlayerState.h"
 #include "Vehicles/CVRTrafficLane.h"
 #include "Characters/CVRCharacter.h"
 #include "Characters/CVRHealthComponent.h"
@@ -554,6 +555,16 @@ void ACVRVehicle::OnRep_Wrecked()
 	OnVehicleWrecked();
 }
 
+APlayerState* ACVRVehicle::GetOwnerPlayer() const
+{
+	return OwnerPlayer.Get();
+}
+
+void ACVRVehicle::SetOwnerPlayer(APlayerState* PS)
+{
+	OwnerPlayer = PS;
+}
+
 // ------------------------------------------------------------ modelo, mejoras y personalización
 
 void ACVRVehicle::ApplyArchetype(FName VehicleId)
@@ -657,10 +668,10 @@ void ACVRVehicle::ApplyVisuals()
 	for (const FName& Id : Config.Cosmetics)
 	{
 		const FCVRShopItem* Item = Catalog ? Catalog->FindItem(Id) : nullptr;
-		UStaticMesh* Mesh = Item ? Cast<UStaticMesh>(Item->PreviewAsset.LoadSynchronous()) : nullptr;
-		if (!Mesh || !GetMesh()->DoesSocketExist(Item->AttachSocket)) continue;
+		UStaticMesh* CosmeticMesh = Item ? Cast<UStaticMesh>(Item->PreviewAsset.LoadSynchronous()) : nullptr;
+		if (!CosmeticMesh || !GetMesh()->DoesSocketExist(Item->AttachSocket)) continue;
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
-		C->SetStaticMesh(Mesh);
+		C->SetStaticMesh(CosmeticMesh);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->SetupAttachment(GetMesh(), Item->AttachSocket);
 		C->RegisterComponent();
@@ -702,7 +713,7 @@ void ACVRVehicle::TickDrivingAssists(float DeltaSeconds)
 
 void ACVRVehicle::TickAudioAndLights(float DeltaSeconds)
 {
-	if (const auto* Move = Cast<UChaosWheeledVehicleMovementComponent>(GetVehicleMovementComponent()))
+	if (auto* Move = Cast<UChaosWheeledVehicleMovementComponent>(GetVehicleMovementComponent()))
 	{
 		if (EngineAudio->IsPlaying())
 		{

@@ -1,6 +1,7 @@
-#include "World/CVRPedestrian.h"
+﻿#include "World/CVRPedestrian.h"
 #include "AIController.h"
 #include "Components/CapsuleComponent.h"
+#include "AI/NavigationSystemBase.h"
 #include "NavigationSystem.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Net/UnrealNetwork.h"
@@ -38,7 +39,7 @@ void ACVRPedestrian::Wander()
 {
 	if (bPanicking) return;
 	AAIController* AI = Cast<AAIController>(GetController());
-	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent<UNavigationSystemV1>(GetWorld());
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 	FNavLocation Dest;
 	if (AI && Nav && Nav->GetRandomReachablePointInRadius(GetActorLocation(), WanderRadius, Dest))
 	{
@@ -53,7 +54,7 @@ void ACVRPedestrian::Panic(const FVector& ThreatLocation)
 	OnRep_Panicking();
 
 	AAIController* AI = Cast<AAIController>(GetController());
-	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent<UNavigationSystemV1>(GetWorld());
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 	if (AI && Nav)
 	{
 		const FVector Away = (GetActorLocation() - ThreatLocation).GetSafeNormal2D();

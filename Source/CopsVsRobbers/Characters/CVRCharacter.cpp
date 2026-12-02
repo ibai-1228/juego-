@@ -183,7 +183,7 @@ void ACVRCharacter::GiveWeapon(TSubclassOf<ACVRWeapon> WeaponClass)
 
 	FActorSpawnParameters P;
 	P.Owner = this;
-	P.DamageInstigator = this;
+	P.Instigator = this;
 	if (ACVRWeapon* W = GetWorld()->SpawnActor<ACVRWeapon>(WeaponClass, GetActorTransform(), P))
 	{
 		W->SetOwningCharacter(this);

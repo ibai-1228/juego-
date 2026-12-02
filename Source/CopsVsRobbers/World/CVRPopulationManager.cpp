@@ -5,6 +5,7 @@
 #include "Components/SplineComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
+#include "AI/NavigationSystemBase.h"
 #include "NavigationSystem.h"
 #include "TimerManager.h"
 
@@ -58,7 +59,7 @@ void ACVRPopulationManager::UpdatePopulation()
 	});
 
 	// Generar peatones en el anillo (máx. 4 por segundo para repartir el coste).
-	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent<UNavigationSystemV1>(GetWorld());
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 	for (int32 i = 0; i < 4 && Nav && PedestrianClasses.Num() && Pedestrians.Num() < MaxPedestrians; ++i)
 	{
 		const FVector Center = Players[FMath::RandRange(0, Players.Num() - 1)];

@@ -67,7 +67,7 @@ public:
 	UFUNCTION(BlueprintPure) FName GetArchetypeId() const { return ArchetypeId; }
 	UFUNCTION(BlueprintPure) const FCVRVehicleConfig& GetConfig() const { return Config; }
 	UFUNCTION(BlueprintPure) float GetTopSpeedKmh() const { return float(Tuning.TopSpeedKmh); }
-	APlayerState* GetOwnerPlayer() const { return OwnerPlayer.Get(); }
+	APlayerState* GetOwnerPlayer() const;
 
 	// Servidor
 	/** Fija el modelo (fila de DT_Shop): plazas, sirena, bando y valores de fábrica. */
@@ -75,7 +75,7 @@ public:
 	/** Mejoras y personalización del jugador; se replica y se aplica en todas las máquinas. */
 	void ApplyConfig(const FCVRVehicleConfig& NewConfig);
 	void SetTrafficLane(ACVRTrafficLane* Lane);
-	void SetOwnerPlayer(APlayerState* PS) { OwnerPlayer = PS; }
+	void SetOwnerPlayer(APlayerState* PS);
 	/** Frenar en seco (peatón asustado delante, policía cortando el paso...). */
 	void PanicStop(float Seconds);
 	void EjectAll();
