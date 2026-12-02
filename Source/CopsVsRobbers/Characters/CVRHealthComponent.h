@@ -5,7 +5,7 @@
 #include "CVRHealthComponent.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FCVROnHealthChanged, float, Health, float, Delta);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCVROnHealthDepleted, AController*, Instigator);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCVROnHealthDepleted, AController*, DamageInstigator);
 
 /** Vida + blindaje. Se usa en personajes y vehículos. */
 UCLASS(ClassGroup = (CVR), meta = (BlueprintSpawnableComponent))
@@ -18,7 +18,7 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/** Servidor. Devuelve el daño aplicado a la vida. */
-	float ApplyDamage(float Amount, AController* Instigator);
+	float ApplyDamage(float Amount, AController* DamageInstigator);
 	void Heal(float Amount);
 	void ResetHealth();
 	void SetArmor(float NewArmor);

@@ -188,8 +188,8 @@ private:
 	void UpdateInteractFocus();
 	void TickServerInteraction(float DeltaSeconds);
 	void CancelInteraction();
-	void HandleHealthDepleted(AController* Instigator);
-	UFUNCTION() void OnHealthDepletedCallback(AController* Instigator) { HandleHealthDepleted(Instigator); }
+	void HandleHealthDepleted(AController* DamageInstigator);
+	UFUNCTION() void OnHealthDepletedCallback(AController* DamageInstigator) { HandleHealthDepleted(DamageInstigator); }
 	void AttachWeapons();
 
 	TWeakObjectPtr<AActor> FocusedInteractable;

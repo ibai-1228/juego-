@@ -183,7 +183,7 @@ void ACVRCharacter::GiveWeapon(TSubclassOf<ACVRWeapon> WeaponClass)
 
 	FActorSpawnParameters P;
 	P.Owner = this;
-	P.Instigator = this;
+	P.DamageInstigator = this;
 	if (ACVRWeapon* W = GetWorld()->SpawnActor<ACVRWeapon>(WeaponClass, GetActorTransform(), P))
 	{
 		W->SetOwningCharacter(this);
@@ -691,7 +691,7 @@ void ACVRCharacter::Stun(float Duration)
 	}, Duration, false);
 }
 
-void ACVRCharacter::HandleHealthDepleted(AController* Instigator)
+void ACVRCharacter::HandleHealthDepleted(AController* DamageInstigator)
 {
 	SetCharacterState(ECVRCharacterState::Downed);
 	GetWorldTimerManager().SetTimer(BleedOutTimer, [this]()

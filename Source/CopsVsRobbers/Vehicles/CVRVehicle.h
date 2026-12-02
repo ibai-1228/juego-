@@ -173,7 +173,7 @@ protected:
 	UFUNCTION(Server, Reliable) void Server_ChangeSeat();
 
 	UFUNCTION() void OnMeshHit(UPrimitiveComponent* HitComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
-	UFUNCTION() void OnHealthDepleted(AController* Instigator);
+	UFUNCTION() void OnHealthDepleted(AController* DamageInstigator);
 
 private:
 	void SeatCharacter(ACVRCharacter* C, int32 SeatIndex);

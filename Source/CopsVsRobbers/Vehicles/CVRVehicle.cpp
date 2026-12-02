@@ -529,7 +529,7 @@ void ACVRVehicle::Multicast_Damaged_Implementation(float HealthPercent, FVector_
 	OnVehicleDamaged(HealthPercent, Point);
 }
 
-void ACVRVehicle::OnHealthDepleted(AController* Instigator)
+void ACVRVehicle::OnHealthDepleted(AController* DamageInstigator)
 {
 	TArray<ACVRCharacter*> Occupants;
 	if (Driver) Occupants.Add(Driver);
@@ -538,7 +538,7 @@ void ACVRVehicle::OnHealthDepleted(AController* Instigator)
 	EjectAll();
 	for (ACVRCharacter* C : Occupants)
 	{
-		C->TakeDamage(WreckOccupantDamage, FDamageEvent(), Instigator, this);
+		C->TakeDamage(WreckOccupantDamage, FDamageEvent(), DamageInstigator, this);
 	}
 	bWrecked = true;
 	SetTrafficLane(nullptr);

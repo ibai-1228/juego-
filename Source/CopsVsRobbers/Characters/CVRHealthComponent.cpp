@@ -19,7 +19,7 @@ void UCVRHealthComponent::BeginPlay()
 	if (GetOwner()->HasAuthority()) Health = MaxHealth;
 }
 
-float UCVRHealthComponent::ApplyDamage(float Amount, AController* Instigator)
+float UCVRHealthComponent::ApplyDamage(float Amount, AController* DamageInstigator)
 {
 	if (!GetOwner()->HasAuthority() || Amount <= 0.f || Health <= 0.f) return 0.f;
 
@@ -29,7 +29,7 @@ float UCVRHealthComponent::ApplyDamage(float Amount, AController* Instigator)
 	Health = FMath::Clamp(Health - (Amount - Absorbed), 0.f, MaxHealth);
 	OnRep_Health(Old);
 
-	if (Health <= 0.f) OnHealthDepleted.Broadcast(Instigator);
+	if (Health <= 0.f) OnHealthDepleted.Broadcast(DamageInstigator);
 	return Old - Health;
 }
 
