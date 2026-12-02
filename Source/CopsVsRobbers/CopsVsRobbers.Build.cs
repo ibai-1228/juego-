@@ -12,7 +12,7 @@ public class CopsVsRobbers : ModuleRules
 		{
 			"Core", "CoreUObject", "Engine", "InputCore",
 			"EnhancedInput", "ChaosVehicles", "PhysicsCore",
-			"UMG", "Slate", "SlateCore", "NetCore", "AIModule", "NavigationSystem", "Niagara"
+			"UMG", "Slate", "SlateCore", "NetCore", "CoreOnline", "AIModule", "NavigationSystem", "Niagara"
 		});
 	}
 }
