@@ -214,7 +214,8 @@ def main():
     add_vehicle_actors(make_vehicle_blueprints())
     build_main_menu()
     levels.load_level(MAP_PATH)
-    if not eal.does_asset_exist("/Game/Characters/Mannequins/Meshes/SKM_Manny"):
+    if not (eal.does_asset_exist("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple")
+            or eal.does_asset_exist("/Game/Characters/Mannequins/Meshes/SKM_Manny")):
         unreal.log_warning("[CVR setup] Falta el maniquí: Content Browser → Add → Add Feature or Content Pack → "
                            "Third Person. Sin él el personaje no tendrá malla.")
     log("Listo.")

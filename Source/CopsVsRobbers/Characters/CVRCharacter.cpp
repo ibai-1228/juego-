@@ -41,8 +41,8 @@ ACVRCharacter::ACVRCharacter()
 
 	// Malla orientada como el maniquí estándar de UE5 (mira a +X, pies en la base de la cápsula).
 	GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -96.f), FRotator(0.f, -90.f, 0.f));
-	FallbackMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny.SKM_Manny")));
-	FallbackAnimClass = TSoftClassPtr<UAnimInstance>(FSoftObjectPath(TEXT("/Game/Characters/Mannequins/Animations/ABP_Manny.ABP_Manny_C")));
+	FallbackMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple")));
+	FallbackAnimClass = TSoftClassPtr<UAnimInstance>(FSoftObjectPath(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed_C")));
 
 	CameraPresets.Add(FCVRCameraPreset::Make(NSLOCTEXT("CVRCamera", "ShoulderR", "Hombro derecho"), 300.f, FVector(0.f, 60.f, 60.f), 90.f));
 	CameraPresets.Add(FCVRCameraPreset::Make(NSLOCTEXT("CVRCamera", "ShoulderL", "Hombro izquierdo"), 300.f, FVector(0.f, -60.f, 60.f), 90.f));
@@ -87,14 +87,39 @@ void ACVRCharacter::BeginPlay()
 
 void ACVRCharacter::ApplyFallbackAppearance()
 {
+	// El maniquí de la plantilla Third Person cambió de nombre en UE 5.4+ (SKM_Manny_Simple / ABP_Unarmed):
+	// se prueba primero lo configurado y después las rutas conocidas de cada versión.
 	USkeletalMeshComponent* M = GetMesh();
-	if (!M->GetSkeletalMeshAsset() && !FallbackMesh.IsNull())
+	if (!M->GetSkeletalMeshAsset())
 	{
-		if (USkeletalMesh* SK = FallbackMesh.LoadSynchronous()) M->SetSkeletalMeshAsset(SK);
+		const TCHAR* MeshPaths[] = {
+			TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"),
+			TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny.SKM_Manny"),
+			TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple"),
+		};
+		USkeletalMesh* SK = FallbackMesh.IsNull() ? nullptr : FallbackMesh.LoadSynchronous();
+		for (const TCHAR* Path : MeshPaths)
+		{
+			if (SK) break;
+			SK = Cast<USkeletalMesh>(FSoftObjectPath(Path).TryLoad());
+		}
+		if (SK) M->SetSkeletalMeshAsset(SK);
+		else UE_LOG(LogTemp, Warning, TEXT("CVR: no se encontró malla para el personaje. Añade el pack Third Person."));
 	}
-	if (!M->GetAnimClass() && !FallbackAnimClass.IsNull())
+	if (!M->GetAnimClass())
 	{
-		if (UClass* AC = FallbackAnimClass.LoadSynchronous()) M->SetAnimInstanceClass(AC);
+		const TCHAR* AnimPaths[] = {
+			TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed_C"),
+			TEXT("/Game/Characters/Mannequins/Animations/ABP_Manny.ABP_Manny_C"),
+			TEXT("/Game/Characters/Mannequins/Animations/ABP_Quinn.ABP_Quinn_C"),
+		};
+		UClass* AC = FallbackAnimClass.IsNull() ? nullptr : FallbackAnimClass.LoadSynchronous();
+		for (const TCHAR* Path : AnimPaths)
+		{
+			if (AC) break;
+			AC = Cast<UClass>(FSoftObjectPath(Path).TryLoad());
+		}
+		if (AC) M->SetAnimInstanceClass(AC);
 	}
 }
 
