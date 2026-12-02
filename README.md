@@ -1,4 +1,4 @@
-# Policías vs Ladrones (UE 5.5, C++)
+# Policías vs Ladrones (UE 5.8, C++)
 
 Base de código de un juego multijugador en tercera persona de policías contra ladrones con mundo abierto.
 Este repositorio contiene **la lógica de juego en C++ con sistemas conectados entre sí**. El arte (ciudad,
@@ -6,7 +6,7 @@ personajes, animaciones, vehículos, efectos) y la interfaz se crean en el edito
 
 > **Estado:** el núcleo de reglas (economía, arrestos, asistencias, progresión, compras) está
 > **compilado y probado** (`Tests/run_tests.sh`, 27 pruebas). El código que depende de Unreal está escrito
-> para UE 5.5 pero **todavía no se ha compilado en el motor**: el primer paso es abrir el proyecto,
+> para UE 5.8 pero **todavía no se ha compilado en el motor**: el primer paso es abrir el proyecto,
 > compilar y corregir lo que señale el compilador. Arquitectura completa y estado por fase en
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 

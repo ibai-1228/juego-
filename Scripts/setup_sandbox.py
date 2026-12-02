@@ -1,5 +1,5 @@
 """
-Prepara el proyecto dentro del editor de Unreal (UE 5.5):
+Prepara el proyecto dentro del editor de Unreal (UE 5.8):
   1. Crea /Game/Data/DT_Heists y /Game/Data/DT_Shop a partir de Content/Data/*.json
   2. Crea el mapa de pruebas /Game/Maps/L_Sandbox con iluminación Lumen, PlayerStarts por equipo,
      una tienda atracable y un piso franco.
