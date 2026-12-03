@@ -29,7 +29,10 @@ public:
 	static FString TeamOption(ECVRTeam Team);
 
 private:
-	UPROPERTY(Config) FString GameplayMap = TEXT("/Game/Maps/L_Sandbox");
+	/** Ciudad generada por Scripts/build_city.py; si no existe se usa el mapa de pruebas. */
+	UPROPERTY(Config) FString GameplayMap = TEXT("/Game/Maps/L_City");
+	UPROPERTY(Config) FString FallbackGameplayMap = TEXT("/Game/Maps/L_Sandbox");
+	FString ResolveGameplayMap() const;
 	UPROPERTY(Config) FString MainMenuMap = TEXT("/Game/Maps/L_MainMenu");
 	UPROPERTY(Config) ECVRTeam PreferredTeam = ECVRTeam::Robbers;
 };
