@@ -1,10 +1,11 @@
-// Pruebas del núcleo de reglas (economía, arrestos, asistencias, progresión, compras).
+﻿// Pruebas del núcleo de reglas (economía, arrestos, asistencias, progresión, compras).
 // Se compilan sin Unreal:  ./Tests/run_tests.sh
 #include "../Source/CopsVsRobbers/Rules/CVREconomyLedger.h"
 #include "../Source/CopsVsRobbers/Rules/CVRArrestRules.h"
 #include "../Source/CopsVsRobbers/Rules/CVRProgressionRules.h"
 #include "../Source/CopsVsRobbers/Rules/CVRKeyBindings.h"
 #include "../Source/CopsVsRobbers/Rules/CVRVehicleTuning.h"
+#include "../Source/CopsVsRobbers/Rules/CVRTrafficRules.h"
 #include <cstdio>
 #include <functional>
 #include <numeric>
@@ -414,6 +415,43 @@ TEST(Precio_y_requisito_de_mejoras)
 	CHECK_EQ(UpgradePrice(50000, EVehicleSlot::Tires, 4), -1);
 	CHECK(UpgradeRequiredPlayerLevel(1) < UpgradeRequiredPlayerLevel(2));
 	CHECK(UpgradeRequiredPlayerLevel(2) < UpgradeRequiredPlayerLevel(3));
+}
+
+// ------------------------------------------------------------------ Semáforos e IA policial
+
+TEST(Semaforo_nunca_verde_en_los_dos_ejes)
+{
+	FLightTiming T;
+	for (double t = 0.0; t < LightCycleLength(T) * 3; t += 0.25)
+	{
+		const bool bX = LightStateFor(t, true, T) != ELightState::Red;
+		const bool bY = LightStateFor(t, false, T) != ELightState::Red;
+		CHECK(!(bX && bY));
+	}
+}
+
+TEST(Semaforo_ciclo_completo)
+{
+	FLightTiming T;  // 12 verde, 3 ámbar, 1,5 todo rojo → ciclo 33 s
+	CHECK(LightCycleLength(T) == 33.0);
+	CHECK(LightStateFor(0.0, true, T) == ELightState::Green);
+	CHECK(LightStateFor(13.0, true, T) == ELightState::Yellow);
+	CHECK(LightStateFor(15.5, true, T) == ELightState::Red);
+	CHECK(LightStateFor(15.5, false, T) == ELightState::Red);   // todo rojo
+	CHECK(LightStateFor(17.0, false, T) == ELightState::Green);
+	CHECK(LightStateFor(17.0, true, T) == ELightState::Red);
+	CHECK(LightStateFor(33.0, true, T) == ELightState::Green);  // vuelve a empezar
+	CHECK(LightStateFor(-1.0, true, T) == LightStateFor(32.0, true, T));
+	CHECK(LightStateFor(5.0, true, T, 10.0) == LightStateFor(15.0, true, T));
+}
+
+TEST(Patrullas_por_estrellas)
+{
+	CHECK_EQ(PolicePursuersWanted(0), 0);
+	CHECK_EQ(PolicePursuersWanted(1), 1);
+	CHECK_EQ(PolicePursuersWanted(3), 3);
+	CHECK_EQ(PolicePursuersWanted(5), 3);
+	CHECK_EQ(PolicePursuersWanted(-2), 0);
 }
 
 int main()

@@ -10,6 +10,7 @@
 #include "World/CVRPedestrian.h"
 #include "Rules/CVRProgressionRules.h"
 #include "Rules/CVRVehicleTuning.h"
+#include "Rules/CVRTrafficRules.h"
 #include "CopsVsRobbers.h"
 #include "Engine/DataTable.h"
 #include "Engine/GameInstance.h"
@@ -281,6 +282,9 @@ void ACVRGameMode::UpdatePursuits()
 			CopsInPursuit.Add(Cop);
 		}
 
+		// Patrullas IA: tantas como estrellas (máx. 3).
+		DispatchNPCPolice(RPS, Robber->GetActorLocation());
+
 		// Escapar: sin ser visto durante WantedDecaySeconds se pierde una estrella.
 		if (Now - RPS->LastSeenByPoliceTime > WantedDecaySeconds)
 		{
@@ -371,17 +375,69 @@ void ACVRGameMode::OnRobberArrested(ACVRCharacter* Robber, ACVRCharacter* Office
 	}
 	GetGameState<ACVRGameState>()->TotalArrests++;
 
-	RobberPS->SetWantedLevel(0);
-	RobberPS->PeakWantedLevel = 0;
-	++RobberPS->MutableStats().TimesArrested;
-	SaveProfile(RobberPS);
-
-	AController* RobberController = Robber->GetController();
-	Notify(RobberController, FText::Format(LOCTEXT("Jailed", "Has sido arrestado y has perdido {0}. Cárcel: {1} s"),
+	for (TActorIterator<ACVRVehicle> It(GetWorld()); It; ++It)
+	{
+		if (It->GetPursuitTarget() == RobberPS) It->StopPursuit();
+	}
+	JailRobber(Robber, Stars, FText::Format(LOCTEXT("Jailed", "Has sido arrestado y has perdido {0}. Cárcel: {1} s"),
 		Money(Result.LootConfiscated), FMath::RoundToInt(JailSecondsPerWantedLevel * Stars)));
+}
+
+void ACVRGameMode::DispatchNPCPolice(ACVRPlayerState* Robber, const FVector& RobberLocation)
+{
+	int32 Chasing = 0;
+	TArray<ACVRVehicle*> Idle;
+	for (TActorIterator<ACVRVehicle> It(GetWorld()); It; ++It)
+	{
+		if (It->bNPCPolice && It->GetPursuitTarget() == Robber && !It->IsWrecked() && !It->GetDriver()) ++Chasing;
+		else if (It->IsIdleNPCPolice()) Idle.Add(*It);
+	}
+	int32 Missing = CVR::PolicePursuersWanted(Robber->GetWantedLevel()) - Chasing;
+	// Las más cercanas primero (dentro de 2,5 km).
+	Idle.Sort([&RobberLocation](const ACVRVehicle& A, const ACVRVehicle& B)
+	{
+		return FVector::DistSquared(A.GetActorLocation(), RobberLocation) < FVector::DistSquared(B.GetActorLocation(), RobberLocation);
+	});
+	for (ACVRVehicle* V : Idle)
+	{
+		if (Missing <= 0 || FVector::DistSquared(V->GetActorLocation(), RobberLocation) > FMath::Square(250000.f)) break;
+		V->StartPursuit(Robber);
+		--Missing;
+	}
+}
+
+void ACVRGameMode::OnRobberArrestedByNPC(ACVRCharacter* Robber)
+{
+	ACVRPlayerState* PS = Robber ? Robber->GetPlayerState<ACVRPlayerState>() : nullptr;
+	if (!PS || Robber->GetCharacterState() == ECVRCharacterState::Cuffed) return;
+	const int32 Stars = FMath::Max(1, PS->GetWantedLevel());
+	const int64 Lost = Economy()->ForfeitCarried(PS);
+	Robber->SetCharacterState(ECVRCharacterState::Cuffed);
+	for (TActorIterator<ACVRVehicle> It(GetWorld()); It; ++It)
+	{
+		if (It->GetPursuitTarget() == PS) It->StopPursuit();
+	}
+	GetGameState<ACVRGameState>()->TotalArrests++;
+	JailRobber(Robber, Stars, FText::Format(LOCTEXT("JailedNPC", "La policía te ha rodeado: detenido. Has perdido {0}. Cárcel: {1} s"),
+		Money(Lost), FMath::RoundToInt(JailSecondsPerWantedLevel * Stars)));
+}
+
+void ACVRGameMode::JailRobber(ACVRCharacter* Robber, int32 Stars, const FText& Message)
+{
+	ACVRPlayerState* PS = Robber->GetPlayerState<ACVRPlayerState>();
+	if (PS)
+	{
+		PS->SetWantedLevel(0);
+		PS->PeakWantedLevel = 0;
+		++PS->MutableStats().TimesArrested;
+		Economy()->ClearAssists(PS);
+		SaveProfile(PS);
+	}
+	AController* C = Robber->GetController();
+	Notify(C, Message);
 	Robber->DetachFromControllerPendingDestroy();
 	Robber->SetLifeSpan(5.f);
-	RespawnAfter(RobberController, JailSecondsPerWantedLevel * Stars, "Jail");
+	RespawnAfter(C, JailSecondsPerWantedLevel * Stars, "Jail");
 }
 
 void ACVRGameMode::OnPlayerBledOut(ACVRCharacter* Victim)

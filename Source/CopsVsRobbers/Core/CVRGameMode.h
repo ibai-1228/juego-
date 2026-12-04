@@ -51,6 +51,8 @@ public:
 
 	void OnRobberArrested(ACVRCharacter* Robber, ACVRCharacter* Officer);
 	void OnPlayerBledOut(ACVRCharacter* Victim);
+	/** Detención por una patrulla IA: el botín se pierde (no hay policía jugador que lo cobre). */
+	void OnRobberArrestedByNPC(ACVRCharacter* Robber);
 	void OnTeammateRevived(ACVRCharacter* Reviver, ACVRCharacter* Revived);
 	/** Daño/táser de policía a ladrón: cuenta para asistencias. */
 	void OnPoliceHitRobber(ACVRCharacter* Officer, ACVRCharacter* Robber, float Damage, bool bTaser);
@@ -99,6 +101,8 @@ private:
 	void Notify(AController* C, const FText& Message) const;
 	void RespawnAfter(AController* C, float Delay, FName SpawnTag);
 	void UpdatePursuits();
+	void DispatchNPCPolice(ACVRPlayerState* Robber, const FVector& RobberLocation);
+	void JailRobber(ACVRCharacter* Robber, int32 Stars, const FText& Message);
 	void GrantFreeVehicles(ACVRPlayerState* PS) const;
 	/** Aplica la nueva configuración a los coches de ese jugador que ya estén en el mapa. */
 	void RefreshSpawnedVehicles(ACVRPlayerState* PS, FName VehicleId) const;

@@ -28,6 +28,11 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Pedestrians") int32 MaxPedestrians = 80;
 	UPROPERTY(EditAnywhere, Category = "Traffic") TArray<TSubclassOf<ACVRVehicle>> TrafficClasses;
 	UPROPERTY(EditAnywhere, Category = "Traffic") int32 MaxTrafficVehicles = 40;
+	/** Patrullas IA: clase del coche, modelo del catálogo y cuántas hay como máximo.
+	 *  Cada policía humano conectado reduce en 2 las patrullas IA. */
+	UPROPERTY(EditAnywhere, Category = "Police") TSubclassOf<ACVRVehicle> PoliceNPCClass;
+	UPROPERTY(EditAnywhere, Category = "Police") FName PoliceNPCArchetype = "Veh_Pol_Patrol";
+	UPROPERTY(EditAnywhere, Category = "Police") int32 MaxNPCPolice = 4;
 	UPROPERTY(EditAnywhere, Category = "Ring") float SpawnMinDistance = 4000.f;
 	UPROPERTY(EditAnywhere, Category = "Ring") float SpawnMaxDistance = 9000.f;
 	UPROPERTY(EditAnywhere, Category = "Ring") float DespawnDistance = 12000.f;
@@ -39,6 +44,8 @@ private:
 
 	TArray<TWeakObjectPtr<ACVRPedestrian>> Pedestrians;
 	TArray<TWeakObjectPtr<ACVRVehicle>> Traffic;
+	TArray<TWeakObjectPtr<ACVRVehicle>> NPCPolice;
+	ACVRVehicle* SpawnOnRandomLane(TSubclassOf<ACVRVehicle> Class, const TArray<FVector>& Players);
 	TArray<TWeakObjectPtr<ACVRTrafficLane>> Lanes;
 	FTimerHandle UpdateTimer;
 };

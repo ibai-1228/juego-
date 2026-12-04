@@ -76,6 +76,17 @@ public:
 	void ApplyConfig(const FCVRVehicleConfig& NewConfig);
 	void SetTrafficLane(ACVRTrafficLane* Lane);
 	void SetOwnerPlayer(APlayerState* PS);
+	/** Patrulla controlada por la IA cuando no la conduce un jugador: patrulla por los carriles
+	 *  y persigue a los sospechosos que le asigna el GameMode. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI") bool bNPCPolice = false;
+	bool IsPursuing() const { return PursuitTarget.IsValid(); }
+	APlayerState* GetPursuitTarget() const;
+	void StartPursuit(APlayerState* Robber);
+	void StopPursuit();
+	bool CanSeePawn(const APawn* Target) const;
+	/** Patrulla IA libre (sin conductor, sin persecución y en buen estado). */
+	bool IsIdleNPCPolice() const { return bNPCPolice && !Driver && !bWrecked && !IsPursuing(); }
+
 	/** Frenar en seco (peatón asustado delante, policía cortando el paso...). */
 	void PanicStop(float Seconds);
 	void EjectAll();
@@ -181,6 +192,15 @@ private:
 	void ReseatPassengers();
 	FVector FindExitLocation(int32 SeatIndex) const;
 	void TickAIDriving(float DeltaSeconds);
+	void TickPolicePursuit(float DeltaSeconds);
+	void ApplyDriveInputs(float TargetKmh, float Steer, bool bReverse = false);
+	void JoinNearestLane();
+	bool ShouldYieldToSiren() const;
+
+	TWeakObjectPtr<APlayerState> PursuitTarget;
+	float LastSawTargetTime = 0.f;
+	float ArrestHold = 0.f;
+	float StuckTime = 0.f;
 
 	UPROPERTY() TObjectPtr<ACVRTrafficLane> CurrentLane;
 	TWeakObjectPtr<APlayerState> OwnerPlayer;

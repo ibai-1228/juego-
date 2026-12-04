@@ -411,6 +411,17 @@ def build_traffic(HALF, CELL):
     def node(ix, iy):
         return (-HALF + ix * CELL, -HALF + iy * CELL)
 
+    # Semáforos en los cruces interiores (los del borde de la ciudad no tienen)
+    lights = {}
+    for ix in range(1, GRID):
+        for iy in range(1, GRID):
+            nx, ny = node(ix, iy)
+            tl = actors.spawn_actor_from_class(unreal.CVRTrafficLight, vec(nx, ny, CURB))
+            tl.set_actor_label("TrafficLight_%d_%d" % (ix, iy))
+            tl.set_folder_path("City/Traffic")
+            tl.set_editor_property("cycle_offset", float((ix * 7 + iy * 3) % 11))
+            lights[(ix, iy)] = tl
+
     def make_lane(a, b, label):
         (ax, ay), (bx, by) = node(*a), node(*b)
         dx, dy = (bx - ax) / CELL, (by - ay) / CELL       # dirección unitaria
@@ -422,6 +433,9 @@ def build_traffic(HALF, CELL):
         lane.set_folder_path("City/Traffic")
         spline = lane.get_editor_property("spline")
         spline.set_spline_points([p0, p1], unreal.SplineCoordinateSpace.WORLD, True)
+        lane.set_editor_property("along_x", abs(dx) > 0.5)
+        if b in lights:
+            lane.set_editor_property("end_light", lights[b])
         lanes.append((lane, a, b))
         lanes_from.setdefault(a, []).append((lane, b))
 
@@ -448,7 +462,12 @@ def build_traffic(HALF, CELL):
             traffic.append(cls)
     pop.set_editor_property("traffic_classes", traffic)
     pop.set_editor_property("max_traffic_vehicles", 25)
-    log("Tráfico: %d carriles, %d modelos de coche" % (len(lanes), len(traffic)))
+    police_cls = unreal.load_class(None, "/Game/Vehicles/BP_Veh_Pol_Patrol.BP_Veh_Pol_Patrol_C")
+    if police_cls:
+        pop.set_editor_property("police_npc_class", police_cls)
+        pop.set_editor_property("max_npc_police", 4)
+    log("Tráfico: %d carriles, %d semáforos, %d modelos de coche, patrullas IA: %s"
+        % (len(lanes), len(lights), len(traffic), "sí" if police_cls else "no (falta BP_Veh_Pol_Patrol)"))
 
 
 build()

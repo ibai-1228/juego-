@@ -1,6 +1,8 @@
 ﻿#include "Vehicles/CVRVehicle.h"
 #include "GameFramework/PlayerState.h"
 #include "Vehicles/CVRTrafficLane.h"
+#include "World/CVRTrafficLight.h"
+#include "EngineUtils.h"
 #include "Characters/CVRCharacter.h"
 #include "Characters/CVRHealthComponent.h"
 #include "Core/CVRGameMode.h"
@@ -166,6 +168,9 @@ void ACVRVehicle::OnInteractCompleted(ACVRCharacter* By)
 		const bool bForced = GetInteractDuration(By) > 0.f;
 		const bool bCarjack = CurrentLane != nullptr; // tráfico IA en marcha
 		SetTrafficLane(nullptr);
+		// Un jugador al volante: la patrulla deja de ser IA.
+		PursuitTarget.Reset();
+		bNPCPolice = false;
 
 		// Robar coches es delito para los ladrones.
 		if (By->GetTeam() == ECVRTeam::Robbers && (bForced || bCarjack))
@@ -542,6 +547,7 @@ void ACVRVehicle::OnHealthDepleted(AController* DamageInstigator)
 		C->TakeDamage(WreckOccupantDamage, FDamageEvent(), DamageInstigator, this);
 	}
 	bWrecked = true;
+	PursuitTarget.Reset();
 	SetTrafficLane(nullptr);
 	OnRep_Wrecked();
 	SetLifeSpan(60.f);
@@ -760,7 +766,11 @@ void ACVRVehicle::PanicStop(float Seconds)
 void ACVRVehicle::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (HasAuthority() && !Driver && CurrentLane && !bWrecked) TickAIDriving(DeltaSeconds);
+	if (HasAuthority() && !Driver && !bWrecked)
+	{
+		if (IsPursuing()) TickPolicePursuit(DeltaSeconds);
+		else if (CurrentLane) TickAIDriving(DeltaSeconds);
+	}
 	// La física se simula en el servidor y en el cliente que conduce: ambos aplican las mismas ayudas.
 	if (!bWrecked && (HasAuthority() || IsLocallyControlled())) TickDrivingAssists(DeltaSeconds);
 	if (GetNetMode() != NM_DedicatedServer) TickAudioAndLights(DeltaSeconds);
@@ -791,7 +801,10 @@ void ACVRVehicle::TickAIDriving(float DeltaSeconds)
 		}
 	}
 
-	const FVector Target = Spline->GetLocationAtDistanceAlongSpline(FMath::Min(LaneDistance + AILookAhead, Spline->GetSplineLength()), ESplineCoordinateSpace::World);
+	// Ante una sirena por detrás: apartarse a la derecha y casi parar.
+	const bool bYield = ShouldYieldToSiren();
+	FVector Target = Spline->GetLocationAtDistanceAlongSpline(FMath::Min(LaneDistance + AILookAhead, Spline->GetSplineLength()), ESplineCoordinateSpace::World);
+	if (bYield) Target += GetActorRightVector() * 350.f;
 	const FVector Local = GetActorTransform().InverseTransformPosition(Target);
 	const float Angle = FMath::RadiansToDegrees(FMath::Atan2(Local.Y, Local.X));
 	Move->SetSteeringInput(FMath::Clamp(Angle / 35.f, -1.f, 1.f));
@@ -809,7 +822,30 @@ void ACVRVehicle::TickAIDriving(float DeltaSeconds)
 		TargetKmh = 0.f;
 	}
 	if (GetWorld()->GetTimeSeconds() < PanicUntil) TargetKmh = 0.f;
+	if (bYield) TargetKmh = FMath::Min(TargetKmh, 12.f);
 
+	// Semáforo al final del carril: en rojo o ámbar se para antes del cruce (salvo si ya está encima).
+	const float ToEnd = Length - LaneDistance;
+	if (CurrentLane->EndLight && ToEnd < 1800.f && ToEnd > 350.f && !CurrentLane->EndLight->IsGreenFor(CurrentLane->bAlongX))
+	{
+		TargetKmh = FMath::Min(TargetKmh, FMath::Max(0.f, (ToEnd - 500.f) / 60.f));
+	}
+
+	ApplyDriveInputs(TargetKmh, FMath::Clamp(Angle / 35.f, -1.f, 1.f));
+}
+
+void ACVRVehicle::ApplyDriveInputs(float TargetKmh, float Steer, bool bReverse)
+{
+	UChaosVehicleMovementComponent* Move = GetVehicleMovementComponent();
+	Move->SetSteeringInput(Steer);
+	Move->SetHandbrakeInput(false);
+	if (bReverse)
+	{
+		// Marcha atrás: Chaos usa el freno como marcha atrás cuando el coche está parado.
+		Move->SetThrottleInput(0.f);
+		Move->SetBrakeInput(1.f);
+		return;
+	}
 	const float Speed = GetSpeedKmh();
 	if (Speed < TargetKmh - 2.f)
 	{
@@ -821,7 +857,134 @@ void ACVRVehicle::TickAIDriving(float DeltaSeconds)
 		Move->SetThrottleInput(0.f);
 		Move->SetBrakeInput(FMath::Clamp((Speed - TargetKmh) / 15.f, 0.f, 1.f));
 	}
-	Move->SetHandbrakeInput(false);
+}
+
+bool ACVRVehicle::ShouldYieldToSiren() const
+{
+	if (bNPCPolice) return false;
+	for (TActorIterator<ACVRVehicle> It(GetWorld()); It; ++It)
+	{
+		const ACVRVehicle* Other = *It;
+		if (Other == this || !Other->IsSirenOn()) continue;
+		const FVector To = Other->GetActorLocation() - GetActorLocation();
+		if (To.SizeSquared() > FMath::Square(4000.f)) continue;
+		// Solo si viene por detrás.
+		if (FVector::DotProduct(GetActorForwardVector(), To.GetSafeNormal()) < -0.2f) return true;
+	}
+	return false;
+}
+
+// ------------------------------------------------------------ patrulla IA
+
+bool ACVRVehicle::CanSeePawn(const APawn* Target) const
+{
+	if (!Target) return false;
+	const FVector Eye = GetActorLocation() + FVector(0.f, 0.f, 200.f);
+	if (FVector::DistSquared(Eye, Target->GetActorLocation()) > FMath::Square(8000.f)) return false;
+	FHitResult Hit;
+	FCollisionQueryParams P(SCENE_QUERY_STAT(CVRPoliceSight), false, this);
+	P.AddIgnoredActor(Target);
+	if (const ACVRCharacter* C = Cast<ACVRCharacter>(Target)) P.AddIgnoredActor(C->GetVehicle());
+	return !GetWorld()->LineTraceSingleByChannel(Hit, Eye, Target->GetActorLocation() + FVector(0.f, 0.f, 50.f), ECC_Visibility, P);
+}
+
+APlayerState* ACVRVehicle::GetPursuitTarget() const
+{
+	return PursuitTarget.Get();
+}
+
+void ACVRVehicle::StartPursuit(APlayerState* Robber)
+{
+	if (!HasAuthority() || !Robber) return;
+	PursuitTarget = Robber;
+	LastSawTargetTime = GetWorld()->GetTimeSeconds();
+	ArrestHold = 0.f;
+	CurrentLane = nullptr;
+	bSirenOn = true;
+	OnRep_Siren();
+	bLightsOn = true;
+	OnRep_Lights();
+}
+
+void ACVRVehicle::StopPursuit()
+{
+	if (!HasAuthority()) return;
+	PursuitTarget.Reset();
+	bSirenOn = false;
+	OnRep_Siren();
+	JoinNearestLane();
+}
+
+void ACVRVehicle::JoinNearestLane()
+{
+	ACVRTrafficLane* Best = nullptr;
+	float BestDist = TNumericLimits<float>::Max();
+	for (TActorIterator<ACVRTrafficLane> It(GetWorld()); It; ++It)
+	{
+		const FVector P = It->Spline->FindLocationClosestToWorldLocation(GetActorLocation(), ESplineCoordinateSpace::World);
+		const float D = FVector::DistSquared(P, GetActorLocation());
+		if (D < BestDist) { BestDist = D; Best = *It; }
+	}
+	SetTrafficLane(Best);
+}
+
+void ACVRVehicle::TickPolicePursuit(float DeltaSeconds)
+{
+	ACVRPlayerState* RPS = Cast<ACVRPlayerState>(PursuitTarget.Get());
+	APawn* TargetPawn = RPS ? RPS->GetPawn() : nullptr;
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (!RPS || !TargetPawn || RPS->GetWantedLevel() == 0)
+	{
+		StopPursuit();
+		return;
+	}
+	if (CanSeePawn(TargetPawn))
+	{
+		LastSawTargetTime = Now;
+		RPS->LastSeenByPoliceTime = Now;   // mientras le ve, no pierde estrellas
+	}
+	else if (Now - LastSawTargetTime > 25.f)
+	{
+		StopPursuit();                     // le han despistado
+		return;
+	}
+
+	const FVector Goal = TargetPawn->GetActorLocation();
+	const float Dist = FVector::Dist2D(Goal, GetActorLocation());
+	const FVector Local = GetActorTransform().InverseTransformPosition(Goal);
+	const float Angle = FMath::RadiansToDegrees(FMath::Atan2(Local.Y, Local.X));
+	const float Speed = GetSpeedKmh();
+
+	// Atascado (contra un muro o el objetivo detrás): marcha atrás girando al revés.
+	StuckTime = (FMath::Abs(Speed) < 3.f && Dist > 900.f) ? StuckTime + DeltaSeconds : 0.f;
+	if (StuckTime > 1.5f && StuckTime < 3.5f)
+	{
+		ApplyDriveInputs(0.f, -FMath::Sign(Angle), true);
+		return;
+	}
+	if (StuckTime >= 3.5f) StuckTime = 0.f;
+
+	const float TargetSpeed = FMath::Abs(TargetPawn->GetVelocity().Size() * 0.036f);
+	float TargetKmh = Dist > 3000.f ? GetTopSpeedKmh() * 0.95f : FMath::Lerp(15.f, TargetSpeed + 25.f, FMath::Clamp((Dist - 700.f) / 2300.f, 0.f, 1.f));
+	if (FMath::Abs(Angle) > 60.f) TargetKmh = FMath::Min(TargetKmh, 45.f);   // girar sin pasarse
+	if (Dist < 700.f) TargetKmh = 0.f;
+	ApplyDriveInputs(TargetKmh, FMath::Clamp(Angle / 30.f, -1.f, 1.f));
+
+	// Detención: sospechoso a pie junto a la patrulla parada durante 3 s.
+	ACVRCharacter* Robber = Cast<ACVRCharacter>(TargetPawn);
+	if (Robber && !Robber->GetVehicle() && Dist < 700.f && FMath::Abs(Speed) < 15.f && !Robber->IsIncapacitated())
+	{
+		ArrestHold += DeltaSeconds;
+		if (ArrestHold >= 3.f)
+		{
+			ArrestHold = 0.f;
+			if (ACVRGameMode* GM = GetWorld()->GetAuthGameMode<ACVRGameMode>()) GM->OnRobberArrestedByNPC(Robber);
+		}
+	}
+	else
+	{
+		ArrestHold = FMath::Max(0.f, ArrestHold - DeltaSeconds);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

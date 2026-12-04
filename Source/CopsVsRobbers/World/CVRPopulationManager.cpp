@@ -7,6 +7,7 @@
 #include "GameFramework/PlayerController.h"
 #include "AI/NavigationSystemBase.h"
 #include "NavigationSystem.h"
+#include "Core/CVRGameState.h"
 #include "TimerManager.h"
 
 ACVRPopulationManager::ACVRPopulationManager()
@@ -78,22 +79,45 @@ void ACVRPopulationManager::UpdatePopulation()
 	}
 
 	// Generar tráfico sobre carriles que caen en el anillo.
-	for (int32 i = 0; i < 2 && Lanes.Num() && TrafficClasses.Num() && Traffic.Num() < MaxTrafficVehicles; ++i)
+	for (int32 i = 0; i < 2 && TrafficClasses.Num() && Traffic.Num() < MaxTrafficVehicles; ++i)
 	{
-		ACVRTrafficLane* Lane = Lanes[FMath::RandRange(0, Lanes.Num() - 1)].Get();
-		if (!Lane) continue;
-		const float Dist = FMath::FRandRange(0.f, Lane->Spline->GetSplineLength());
-		const FTransform T = Lane->Spline->GetTransformAtDistanceAlongSpline(Dist, ESplineCoordinateSpace::World);
-		const FVector Loc = T.GetLocation() + FVector(0, 0, 80);
-		if (!IsNearAnyPlayer(Loc, Players, SpawnMaxDistance) || IsNearAnyPlayer(Loc, Players, SpawnMinDistance)) continue;
+		if (ACVRVehicle* V = SpawnOnRandomLane(TrafficClasses[FMath::RandRange(0, TrafficClasses.Num() - 1)], Players)) Traffic.Add(V);
+	}
 
-		FActorSpawnParameters SP;
-		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding;
-		TSubclassOf<ACVRVehicle> Cls = TrafficClasses[FMath::RandRange(0, TrafficClasses.Num() - 1)];
-		if (ACVRVehicle* V = GetWorld()->SpawnActor<ACVRVehicle>(Cls, Loc, T.Rotator(), SP))
+	// Patrullas IA (no se retiran mientras persiguen a alguien).
+	NPCPolice.RemoveAll([&](const TWeakObjectPtr<ACVRVehicle>& V)
+	{
+		if (!V.IsValid() || V->GetDriver() || !V->bNPCPolice) return true;
+		if (!V->IsPursuing() && !IsNearAnyPlayer(V->GetActorLocation(), Players, DespawnDistance)) { V->Destroy(); return true; }
+		return false;
+	});
+	const ACVRGameState* GS = GetWorld()->GetGameState<ACVRGameState>();
+	const int32 HumanPolice = GS ? GS->CountTeam(ECVRTeam::Police) : 0;
+	const int32 WantedPolice = FMath::Max(0, MaxNPCPolice - 2 * HumanPolice);
+	if (PoliceNPCClass && NPCPolice.Num() < WantedPolice)
+	{
+		if (ACVRVehicle* V = SpawnOnRandomLane(PoliceNPCClass, Players))
 		{
-			V->SetTrafficLane(Lane);
-			Traffic.Add(V);
+			V->bNPCPolice = true;
+			if (!PoliceNPCArchetype.IsNone()) V->ApplyArchetype(PoliceNPCArchetype);
+			NPCPolice.Add(V);
 		}
 	}
+}
+
+ACVRVehicle* ACVRPopulationManager::SpawnOnRandomLane(TSubclassOf<ACVRVehicle> Class, const TArray<FVector>& Players)
+{
+	if (!Class || Lanes.Num() == 0) return nullptr;
+	ACVRTrafficLane* Lane = Lanes[FMath::RandRange(0, Lanes.Num() - 1)].Get();
+	if (!Lane) return nullptr;
+	const float Dist = FMath::FRandRange(0.f, Lane->Spline->GetSplineLength());
+	const FTransform T = Lane->Spline->GetTransformAtDistanceAlongSpline(Dist, ESplineCoordinateSpace::World);
+	const FVector Loc = T.GetLocation() + FVector(0, 0, 80);
+	if (!IsNearAnyPlayer(Loc, Players, SpawnMaxDistance) || IsNearAnyPlayer(Loc, Players, SpawnMinDistance)) return nullptr;
+
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding;
+	ACVRVehicle* V = GetWorld()->SpawnActor<ACVRVehicle>(Class, Loc, T.Rotator(), SP);
+	if (V) V->SetTrafficLane(Lane);
+	return V;
 }
