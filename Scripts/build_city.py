@@ -129,37 +129,66 @@ def district(i, j):
     return "residencial"
 
 
-def pick_building(buildings, kind, max_size):
-    fits = [b for b in buildings if max(b["w"], b["d"]) <= max_size]
-    if not fits:
-        return None
-    n = len(fits)
+def height_pool(buildings, kind):
+    """Edificios preferidos por distrito (ordenados por altura)."""
+    n = len(buildings)
     if kind == "financiero":
-        pool = fits[int(n * 0.66):]          # los más altos
-    elif kind == "comercial":
-        pool = fits[int(n * 0.33):int(n * 0.8)]
-    else:
-        pool = fits[:max(1, int(n * 0.45))]  # los más bajos
+        return buildings[int(n * 0.6):]
+    if kind == "comercial":
+        return buildings[int(n * 0.25):int(n * 0.85)]
     if kind == "industrial":
-        longs = [b for b in fits if "Long" in b["name"]]
-        pool = longs or pool
-    return rng.choice(pool or fits)
+        longs = [b for b in buildings if "Long" in b["name"]]
+        return longs or buildings[:max(1, int(n * 0.5))]
+    return buildings[:max(1, int(n * 0.6))]
+
+
+def choose_fitting(buildings, kind, max_along, max_depth):
+    """Elige un edificio que quepa (probando las dos orientaciones). Devuelve (edificio, girado 90°) o None."""
+    def options(pool):
+        out = []
+        for b in pool:
+            if b["w"] <= max_along and b["d"] <= max_depth:
+                out.append((b, False))
+            if b["d"] <= max_along and b["w"] <= max_depth:
+                out.append((b, True))
+        return out
+    opts = options(height_pool(buildings, kind)) or options(buildings)
+    return rng.choice(opts) if opts else None
 
 
 def fill_block(buildings, kind, cx, cy, block, big=False):
-    """Llena la manzana: un edificio grande, o hasta 4 (uno por cuadrante) para que no queden huecos."""
+    """Llena la manzana con dos hileras de edificios pegados, una mirando a cada calle (norte y sur).
+    En el centro financiero y en los edificios especiales se prueba antes una torre que ocupe la manzana."""
     inner = block - 2 * SIDEWALK
-    quad = inner / 2 - 200
-    if not big and kind != "financiero" or (kind == "financiero" and rng.random() < 0.5 and not big):
-        for qx in (-1, 1):
-            for qy in (-1, 1):
-                b = pick_building(buildings, kind, quad)
-                if b:
-                    place_building(b, cx + qx * inner / 4, cy + qy * inner / 4, rng.choice([0.0, 90.0, 180.0, 270.0]))
-        return
-    b = pick_building(buildings, kind, inner)
-    if b:
-        place_building(b, cx, cy, rng.choice([0.0, 90.0, 180.0, 270.0]))
+    placed = 0
+    if big or (kind == "financiero" and rng.random() < 0.5):
+        pick = choose_fitting(buildings, kind, inner, inner)
+        if pick and max(pick[0]["w"], pick[0]["d"]) > inner * 0.6:
+            b, rot = pick
+            place_building(b, cx, cy, (90.0 if rot else 0.0) + rng.choice([0.0, 180.0]))
+            return 1
+
+    depth_max = inner / 2 - 100
+    for side in (-1, 1):                              # hilera sur (-Y) y norte (+Y)
+        cursor = -inner / 2
+        misses = 0
+        while cursor < inner / 2 - 800 and misses < 3:
+            remaining = inner / 2 - cursor
+            pick = choose_fitting(buildings, kind, remaining, depth_max)
+            if not pick:
+                misses += 1
+                cursor += 600                         # hueco pequeño: se salta (queda como callejón)
+                continue
+            b, rot = pick
+            along = b["d"] if rot else b["w"]
+            depth = b["w"] if rot else b["d"]
+            x = cx + cursor + along / 2
+            y = cy + side * (inner / 2 - depth / 2)   # pegado a la acera
+            yaw = (90.0 if rot else 0.0) + (0.0 if side < 0 else 180.0)
+            place_building(b, x, y, yaw)
+            placed += 1
+            cursor += along + 150                     # 1,5 m entre edificios
+    return placed
 
 
 def place_building(b, cx, cy, yaw):
@@ -265,6 +294,7 @@ def build():
     dome = next((b for b in buildings if "Dome" in b["name"]), None)
     front_offset = BLOCK / 2 - SIDEWALK / 2         # punto en la acera, delante de la fachada
 
+    total_buildings = 0
     for i in range(GRID):
         for j in range(GRID):
             cx, cy = block_center(i, j)
@@ -274,8 +304,9 @@ def build():
                 pass                                  # gasolinera: solar con marquesina (más abajo)
             elif role == "museum" and dome:
                 place_building(dome, cx, cy, 0.0)
+                total_buildings += 1
             else:
-                fill_block(buildings, kind, cx, cy, BLOCK, big=role in ("bank", "police", "hospital"))
+                total_buildings += fill_block(buildings, kind, cx, cy, BLOCK, big=role in ("bank", "police", "hospital"))
 
             # Puerta en la acera del lado +X de la manzana (mirando a la calle)
             door = vec(cx + front_offset, cy, CURB + 100)
@@ -330,6 +361,7 @@ def build():
     nav.set_actor_label("NavMeshBounds")
 
     levels.save_current_level()
+    log("Edificios colocados: %d (de %d modelos disponibles)" % (total_buildings, len(buildings)))
     log("Ciudad creada: " + MAP_PATH + "  (Construir → Construir rutas si la navegación no aparece)")
 
 
