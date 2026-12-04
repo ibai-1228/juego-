@@ -221,7 +221,7 @@ def build():
         return (-HALF + ROAD / 2 + BLOCK / 2 + i * CELL, -HALF + ROAD / 2 + BLOCK / 2 + j * CELL)
 
     asphalt = make_material("M_CVR_Asphalt", (0.035, 0.036, 0.04), 0.55)
-    sidewalk = make_material("M_CVR_Sidewalk", (0.16, 0.155, 0.15), 0.85)
+    sidewalk = make_material("M_CVR_SidewalkDark", (0.16, 0.155, 0.15), 0.85)
     paint = make_material("M_CVR_RoadPaint", (0.85, 0.82, 0.7), 0.6)
 
     # Iluminación (Lumen): sol, cielo físico, nubes, niebla
