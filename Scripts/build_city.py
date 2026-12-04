@@ -80,6 +80,26 @@ def box(label, center, size, material, folder):
 
 
 # ------------------------------------------------------------------ Catálogo de edificios del pack
+def geometry_bounds(actor):
+    """Caja de la geometría visible del edificio, ignorando componentes vacíos o desproporcionados
+    (la caja del actor completo a veces incluye cosas que no se ven y lo hacía flotar o hundirse)."""
+    lo, hi = None, None
+    for comp in actor.get_components_by_class(unreal.StaticMeshComponent):
+        if not comp.is_visible():
+            continue
+        origin, extent, _ = unreal.SystemLibrary.get_component_bounds(comp)
+        if extent.x <= 1 or extent.z <= 1 or extent.x > 15000 or extent.y > 15000 or extent.z > 40000:
+            continue
+        cmin = vec(origin.x - extent.x, origin.y - extent.y, origin.z - extent.z)
+        cmax = vec(origin.x + extent.x, origin.y + extent.y, origin.z + extent.z)
+        if lo is None:
+            lo, hi = cmin, cmax
+        else:
+            lo = vec(min(lo.x, cmin.x), min(lo.y, cmin.y), min(lo.z, cmin.z))
+            hi = vec(max(hi.x, cmax.x), max(hi.y, cmax.y), max(hi.z, cmax.z))
+    return lo, hi
+
+
 def measure_buildings():
     """Coloca cada edificio un momento para medirlo; devuelve lista de dicts con su tamaño."""
     found = []
@@ -87,6 +107,9 @@ def measure_buildings():
         name = path.split("/")[-1].split(".")[0]
         # BPP_* = edificio completo empaquetado. Las variantes "_Level01_" son solo la planta baja.
         if not name.startswith("BPP_") or "_Level01_" in name:
+            continue
+        # Piezas sueltas (entradas, cúpulas, tejados): no son edificios completos.
+        if re.search(r"Entrance|Dome|Roof", name, re.IGNORECASE):
             continue
         # Solo los estilos elegidos: cada estilo carga sus texturas (memoria de vídeo).
         kits = set(re.findall(r"(CH|NY|SF)[A-J]", name))
@@ -98,20 +121,22 @@ def measure_buildings():
         a = actors.spawn_actor_from_class(cls, vec(0, 0, -100000))
         if not a:
             continue
-        origin, extent = a.get_actor_bounds(False)
         pivot = a.get_actor_location()
+        box_min, box_max = geometry_bounds(a)
         actors.destroy_actor(a)
-        if extent.x < 300 or extent.z < 300:
+        if box_min is None:
+            continue
+        w, d, h = box_max.x - box_min.x, box_max.y - box_min.y, box_max.z - box_min.z
+        if w < 600 or h < 600:
             continue
         found.append({
-            "name": name, "cls": cls,
-            "w": extent.x * 2, "d": extent.y * 2, "h": extent.z * 2,
-            # desplazamiento del centro de la base respecto al punto de colocación
-            "off": vec(origin.x - pivot.x, origin.y - pivot.y, (origin.z - extent.z) - pivot.z),
+            "name": name, "cls": cls, "w": w, "d": d, "h": h,
+            # desplazamiento del centro de la base (geometría real) respecto al punto de colocación
+            "off": vec((box_min.x + box_max.x) / 2 - pivot.x, (box_min.y + box_max.y) / 2 - pivot.y, box_min.z - pivot.z),
         })
     found.sort(key=lambda b: b["h"])
     for b in found:
-        log("%-55s %5.0f x %5.0f x %5.0f m" % (b["name"], b["w"] / 100, b["d"] / 100, b["h"] / 100))
+        log("%-55s %5.0f x %5.0f x %5.0f m  (base %+.1f m)" % (b["name"], b["w"] / 100, b["d"] / 100, b["h"] / 100, b["off"].z / 100))
     return found
 
 
@@ -268,6 +293,10 @@ def build():
     ppv = actors.spawn_actor_from_class(unreal.PostProcessVolume, vec(0, 0, 0))
     ppv.set_actor_label("PostProcess")
     ppv.set_editor_property("unbound", True)
+    pp = ppv.get_editor_property("settings")
+    pp.set_editor_property("override_auto_exposure_bias", True)
+    pp.set_editor_property("auto_exposure_bias", -0.8)          # la imagen salía quemada
+    ppv.set_editor_property("settings", pp)
 
     # Asfalto de toda la ciudad + aceras por manzana
     box("Asphalt", vec(0, 0, -50), (GRID * CELL + ROAD * 2, GRID * CELL + ROAD * 2, 100), asphalt, "City/Streets")
@@ -291,7 +320,8 @@ def build():
         (c + 1, c): "police", (c + 1, c - 1): "hospital", (0, 0): "safehouse",
         (GRID - 1, 0): "store", (0, GRID - 1): "store", (GRID - 1, GRID - 1): "gas", (1, GRID - 1): "gas",
     }
-    dome = next((b for b in buildings if "Dome" in b["name"]), None)
+    dome = (next((b for b in buildings if "Hero_SFB" in b["name"]), None)
+            or next((b for b in buildings if "SFB" in b["name"]), None))
     front_offset = BLOCK / 2 - SIDEWALK / 2         # punto en la acera, delante de la fachada
 
     total_buildings = 0
