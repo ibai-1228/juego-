@@ -15,13 +15,15 @@ Scripts/setup_sandbox.py (DataTables y BP_Veh_*). Para regenerar, borra /Game/Ma
 """
 import math
 import random
+import re
 
 import unreal
 
 # ------------------------------------------------------------------ Ajustes
 MAP_PATH = "/Game/Maps/L_City"
 PACK_ROOT = "/Game/CitySampleBuildings/Building/Library"
-GRID = 6                 # manzanas por lado (6x6 ≈ 0,6 km²; súbelo si tu PC va sobrado)
+GRID = 5                 # manzanas por lado (súbelo si tu PC va sobrado; bájalo si falta memoria de vídeo)
+STYLES = ("SF", "NY")    # estilos del pack: SF (San Francisco), NY (Nueva York), CH (Chicago, el que más memoria usa)
 ROAD = 2400.0            # ancho de calle de bordillo a bordillo (cm)
 SIDEWALK = 400.0         # ancho de acera (cm)
 CURB = 15.0              # altura de la acera (cm)
@@ -86,6 +88,10 @@ def measure_buildings():
         # BPP_* = edificio completo empaquetado. Las variantes "_Level01_" son solo la planta baja.
         if not name.startswith("BPP_") or "_Level01_" in name:
             continue
+        # Solo los estilos elegidos: cada estilo carga sus texturas (memoria de vídeo).
+        kits = set(re.findall(r"(CH|NY|SF)[A-J]", name))
+        if not kits or not kits.issubset(set(STYLES)):
+            continue
         cls = eal.load_blueprint_class(path.split(".")[0])
         if not cls:
             continue
@@ -138,6 +144,22 @@ def pick_building(buildings, kind, max_size):
         longs = [b for b in fits if "Long" in b["name"]]
         pool = longs or pool
     return rng.choice(pool or fits)
+
+
+def fill_block(buildings, kind, cx, cy, block, big=False):
+    """Llena la manzana: un edificio grande, o hasta 4 (uno por cuadrante) para que no queden huecos."""
+    inner = block - 2 * SIDEWALK
+    quad = inner / 2 - 200
+    if not big and kind != "financiero" or (kind == "financiero" and rng.random() < 0.5 and not big):
+        for qx in (-1, 1):
+            for qy in (-1, 1):
+                b = pick_building(buildings, kind, quad)
+                if b:
+                    place_building(b, cx + qx * inner / 4, cy + qy * inner / 4, rng.choice([0.0, 90.0, 180.0, 270.0]))
+        return
+    b = pick_building(buildings, kind, inner)
+    if b:
+        place_building(b, cx, cy, rng.choice([0.0, 90.0, 180.0, 270.0]))
 
 
 def place_building(b, cx, cy, yaw):
@@ -199,7 +221,7 @@ def build():
         return (-HALF + ROAD / 2 + BLOCK / 2 + i * CELL, -HALF + ROAD / 2 + BLOCK / 2 + j * CELL)
 
     asphalt = make_material("M_CVR_Asphalt", (0.035, 0.036, 0.04), 0.55)
-    sidewalk = make_material("M_CVR_Sidewalk", (0.32, 0.31, 0.29), 0.8)
+    sidewalk = make_material("M_CVR_Sidewalk", (0.16, 0.155, 0.15), 0.85)
     paint = make_material("M_CVR_RoadPaint", (0.85, 0.82, 0.7), 0.6)
 
     # Iluminación (Lumen): sol, cielo físico, nubes, niebla
@@ -248,12 +270,12 @@ def build():
             cx, cy = block_center(i, j)
             role = special.get((i, j))
             kind = district(i, j)
-            b = dome if role == "museum" and dome else pick_building(buildings, kind, BLOCK - 2 * SIDEWALK)
-            yaw = rng.choice([0.0, 90.0, 180.0, 270.0])
-            if role in ("gas",):
-                b = None                             # gasolinera: solar con marquesina
-            if b:
-                place_building(b, cx, cy, yaw)
+            if role == "gas":
+                pass                                  # gasolinera: solar con marquesina (más abajo)
+            elif role == "museum" and dome:
+                place_building(dome, cx, cy, 0.0)
+            else:
+                fill_block(buildings, kind, cx, cy, BLOCK, big=role in ("bank", "police", "hospital"))
 
             # Puerta en la acera del lado +X de la manzana (mirando a la calle)
             door = vec(cx + front_offset, cy, CURB + 100)
